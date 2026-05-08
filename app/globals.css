@@ -1,0 +1,126 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-obsidian: #0b0b0c;
+  --bg-charcoal: #141210;
+  --amber: #c8892a;
+  --gold: #d4a857;
+  --copper: #a15c2b;
+  --cream: #f5eedc;
+  --cream-muted: rgba(245, 238, 220, 0.66);
+  --hairline: rgba(212, 168, 87, 0.18);
+  --liquid: linear-gradient(135deg, #a15c2b 0%, #c8892a 45%, #d4a857 100%);
+  --ease-luxe: cubic-bezier(0.22, 1, 0.36, 1);
+  --tw-obsidian: 11 11 12;
+  --tw-charcoal: 20 18 16;
+  --tw-amber: 200 137 42;
+  --tw-gold: 212 168 87;
+  --tw-copper: 161 92 43;
+  --tw-cream: 245 238 220;
+}
+
+html {
+  background: var(--bg-obsidian);
+  scroll-behavior: auto;
+}
+
+body {
+  @apply bg-obsidian font-body text-cream antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: clip;
+}
+
+::selection {
+  background: rgba(200, 137, 42, 0.4);
+  color: var(--cream);
+}
+
+:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+/* underline-grow, left to right */
+.link-line {
+  position: relative;
+}
+.link-line::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -4px;
+  height: 1px;
+  width: 100%;
+  background: var(--gold);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.55s var(--ease-luxe);
+}
+.link-line:hover::after,
+.link-line:focus-visible::after,
+.link-line[data-active='true']::after {
+  transform: scaleX(1);
+}
+
+/* film grain overlay */
+.grain-overlay {
+  position: fixed;
+  inset: -100%;
+  width: 300%;
+  height: 300%;
+  pointer-events: none;
+  z-index: 80;
+  opacity: 0.045;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation: grain-shift 1.4s steps(4) infinite;
+}
+@keyframes grain-shift {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-2%, 3%); }
+  50% { transform: translate(3%, -2%); }
+  75% { transform: translate(-3%, -3%); }
+  100% { transform: translate(2%, 2%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .grain-overlay { animation: none; }
+}
+
+/* marquee pauses on hover */
+.marquee:hover .marquee-track,
+.marquee:focus-within .marquee-track {
+  animation-play-state: paused;
+}
+
+/* newsletter input */
+.input-line {
+  @apply w-full bg-transparent py-3 text-sm text-cream placeholder:text-cream/35;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  transition: border-color 0.4s var(--ease-luxe);
+}
+.input-line:focus {
+  outline: none;
+  border-bottom-color: var(--gold);
+}
+
+.text-liquid {
+  background: var(--liquid);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
