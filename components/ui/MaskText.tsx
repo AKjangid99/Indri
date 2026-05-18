@@ -23,6 +23,7 @@ export default function MaskText({
       className={className}
       initial="hidden"
       whileInView="show"
+      viewport={VIEWPORT}
     >
       {lines.map((line, i) => (
         <span key={i} className="block overflow-hidden pb-[0.08em] -mb-[0.08em]">

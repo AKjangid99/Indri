@@ -21,6 +21,7 @@ export function webglAvailable(): boolean {
 
 export function scrollToId(href: string) {
   const el = document.querySelector(href)
+  if (!el) return
   if (window.__lenis) {
     window.__lenis.scrollTo(el as HTMLElement, { offset: -72 })
   } else {

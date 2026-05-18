@@ -44,6 +44,11 @@ export default function MagneticButton({ children, variant = 'primary', href = '
       style={{ x: sx, y: sy }}
       className={`${base} ${skin} ${className ?? ''}`}
     >
+      <span
+        className="absolute inset-0 origin-left scale-x-0 transition-transform duration-500 ease-luxe group-hover:scale-x-100"
+        style={{ background: 'var(--liquid)' }}
+        aria-hidden="true"
+      />
       <span className="relative z-10 transition-colors duration-500 group-hover:text-ink">
         {children}
       </span>
