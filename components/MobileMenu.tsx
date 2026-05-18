@@ -69,6 +69,16 @@ export default function MobileMenu({ open, onClose }: Props) {
             ))}
           </nav>
 
+          <motion.div
+            className="mt-auto border-t border-hairline pt-6"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { delay: 0.5, duration: 0.8 } }}
+          >
+            <p className="text-xs uppercase tracking-eyebrow text-gold">Find Indri</p>
+            <p className="mt-2 text-sm text-cream-muted">
+              From the foothills of the Himalayas. Enjoy responsibly.
+            </p>
+          </motion.div>
         </motion.div>
       )}
     </AnimatePresence>

@@ -56,6 +56,15 @@ export default function Preloader() {
           transition={{ duration: 1, ease: EASE }}
           aria-hidden="true"
         >
+          <motion.p
+            className="font-display mb-10 text-lg italic text-cream-muted md:text-xl"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 1.1, ease: EASE }}
+          >
+            Distilled in the foothills of the Himalayas…
+          </motion.p>
           <div className="font-display text-liquid text-7xl font-medium tabular-nums md:text-8xl">
             {progress}
           </div>

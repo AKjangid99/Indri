@@ -267,6 +267,21 @@ export default function Hero() {
               </motion.div>
             </AnimatePresence>
           </div>
+          <div className="flex gap-3 pb-2" role="tablist" aria-label="Expressions carousel">
+            {EXPRESSIONS.map((e, i) => (
+              <button
+                key={e.id}
+                type="button"
+                role="tab"
+                aria-selected={i === active}
+                aria-label={`Show ${e.name}`}
+                onClick={() => setActive(i)}
+                className={`h-2.5 w-2.5 rounded-full border border-gold/70 transition-all duration-500 ease-luxe ${
+                  i === active ? 'scale-110 bg-gold' : 'bg-transparent hover:bg-gold/30'
+                }`}
+              />
+            ))}
+          </div>
         </motion.div>
       </div>
     </section>
