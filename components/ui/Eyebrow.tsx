@@ -16,6 +16,7 @@ export default function Eyebrow({ children, className }: Props) {
       whileInView={{ opacity: 1, y: 0, transition: { duration: 0.9, ease: EASE } }}
       viewport={VIEWPORT}
     >
+      <span className="inline-block h-px w-10 bg-gold/60" aria-hidden="true" />
       {children}
     </motion.p>
   )

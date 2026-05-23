@@ -34,6 +34,7 @@ export default function Terroir() {
         />
       </motion.div>
 
+      <div className="absolute inset-0 bg-obsidian/45" aria-hidden="true" />
       <div
         className="absolute inset-0"
         style={{

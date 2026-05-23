@@ -30,6 +30,23 @@ export const EXPRESSIONS: Expression[] = [
     },
   },
   {
+    id: 'dru',
+    index: '02',
+    name: 'Indri Dru',
+    epithet: 'Cask Strength',
+    cask: 'Hand-selected Bourbon oak · bottled uncut',
+    notes: ['Bold & concentrated', 'Dark honey', 'Dried fig', 'Robust oak', 'Intense finish'],
+    oneLiner: 'Cask strength, uncut — the malt at full voice.',
+    abv: '57.2%',
+    accent: '#A15C2B',
+    image: {
+      src: '/images/dru.webp',
+      alt: 'Indri Dru cask strength bottle beside its black presentation box on a bar counter',
+      width: 860,
+      height: 573,
+    },
+  },
+  {
     id: 'diwali',
     index: '03',
     name: 'Diwali Collector’s Edition',
