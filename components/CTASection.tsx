@@ -40,6 +40,11 @@ export default function CTASection() {
             Join the cask society
           </MagneticButton>
         </Reveal>
+        <Reveal delay={0.35}>
+          <p className="mt-12 text-xs uppercase tracking-eyebrow text-cream-muted">
+            Piccadily Distilleries · Indri, Karnal, Haryana
+          </p>
+        </Reveal>
       </div>
     </section>
   )

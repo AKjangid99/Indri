@@ -13,6 +13,10 @@ export default function GoldLink({ href, children, className }: Props) {
     <a
       href={href}
       onClick={(e) => {
+        if (href.startsWith('#')) {
+          e.preventDefault()
+          scrollToId(href)
+        }
       }}
       className={`link-line inline-block text-xs uppercase tracking-eyebrow text-gold transition-colors hover:text-cream ${className ?? ''}`}
     >

@@ -94,6 +94,16 @@ export default function Footer() {
                 </li>
               ))}
             </ul>
+            <p className="mt-8 text-xs uppercase tracking-eyebrow text-gold">Legal</p>
+            <ul className="mt-5 space-y-3">
+              {['Privacy', 'Terms'].map((s) => (
+                <li key={s}>
+                  <a href="#contact" onClick={(e) => e.preventDefault()} className="link-line text-sm text-cream-muted hover:text-cream">
+                    {s}
+                  </a>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
 
