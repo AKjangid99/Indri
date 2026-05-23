@@ -24,6 +24,7 @@ export default function Counter({ value, prefix = '', suffix = '', className }: 
         if (ref.current) ref.current.textContent = `${prefix}${Math.round(v)}${suffix}`
       },
     })
+    return () => controls.stop()
   }, [inView, value, prefix, suffix])
 
   return (

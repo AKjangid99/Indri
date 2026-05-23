@@ -19,6 +19,7 @@ export default function AwardsMarquee() {
             <div
               key={`${a.year}-${i}`}
               className="flex items-center gap-6"
+              aria-hidden={i >= AWARDS.length}
             >
               <Laurel />
               <p className="whitespace-nowrap text-xs uppercase tracking-eyebrow text-gold md:text-sm">

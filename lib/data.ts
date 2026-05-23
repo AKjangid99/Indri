@@ -75,4 +75,5 @@ export const NAV = [
 
 export const AWARDS = [
   { title: 'Best Indian Single Malt', org: 'World Whiskies Awards', year: '2022', subject: 'Indri Trini' },
+  { title: 'Double Gold · Best in Show', org: 'Whiskies of the World', year: '2023', subject: 'Diwali Collector’s Edition' },
 ]
