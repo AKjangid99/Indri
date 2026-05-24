@@ -11,7 +11,7 @@ const MODEL = '/models/indri_bottle_textured.glb'
 
 /** How far light travels through the spirit before the tint saturates. */
 const SPIRIT_THICKNESS = 0.62
-const SPIRIT_DISTANCE = 0.40
+const SPIRIT_DISTANCE = 0.44
 
 /**
  * Brand accents are mid-tone inks meant for type, and attenuation applies them
@@ -20,14 +20,18 @@ const SPIRIT_DISTANCE = 0.40
  * only the hue carries over and saturation/lightness are pinned to an amber range —
  * the three expressions stay distinguishable by warmth without leaving the family.
  */
-const SPIRIT_SATURATION = 0.78
+const SPIRIT_SATURATION = 0.68
 const SPIRIT_LIGHTNESS = 0.56
+/** Cask amber, ~38deg. Accent hues are pulled toward it so none reads as fruit juice. */
+const WHISKY_HUE = 38 / 360
+const HUE_PULL = 0.45
 
 function spiritColor(accent: string, out = new THREE.Color()) {
   out.set(accent)
   const hsl = { h: 0, s: 0, l: 0 }
   out.getHSL(hsl)
-  return out.setHSL(hsl.h, SPIRIT_SATURATION, SPIRIT_LIGHTNESS)
+  const h = THREE.MathUtils.lerp(hsl.h, WHISKY_HUE, HUE_PULL)
+  return out.setHSL(h, SPIRIT_SATURATION, SPIRIT_LIGHTNESS)
 }
 
 /**

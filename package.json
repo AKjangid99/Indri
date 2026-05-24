@@ -8,6 +8,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "assets": "bun scripts/prepare-assets.ts",
+    "artwork": "bun scripts/trace-artwork.ts",
+    "label": "bun scripts/make-label.ts",
     "model": "bun scripts/prepare-bottle.ts",
     "qa": "playwright test",
     "qa:ui": "playwright test --ui"

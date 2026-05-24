@@ -25,6 +25,57 @@ bun run typecheck    # tsc --noEmit
 bun run qa           # Playwright visual QA harness (5 viewport widths)
 ```
 
+`qa` honours `PORT` / `BASE_URL`, so it can run against an already-running dev
+server: `BASE_URL=http://localhost:3100 bun run qa`.
+
+## Hero bottle pipeline
+
+Three scripts, run in order. All outputs are committed, so this only needs
+re-running when a source asset changes.
+
+```bash
+bun run artwork      # product photo -> traced SVG artwork
+bun run label        # SVG artwork + type -> public/images/bottle-label.png
+bun run model        # scan + label -> public/models/indri_bottle_textured.glb
+```
+
+**`artwork`** rectifies the Indri close-up — the bottle in it is tilted and the
+label is wrapped around a cylinder, so it de-rotates and applies an inverse
+cylindrical unwrap — then isolates ink by connected component and traces it with
+potrace. The brush logotype comes off the photo; the typographic lockup and the
+Piccadily crest come off clean brand rasters. Vector output means the label can
+be rasterised at any size instead of upscaling a photograph.
+
+**`label`** composes those SVGs with Cormorant Garamond converted to outlines by
+opentype.js. Element positions are expressed in the coordinate frame of the
+rectified photo (`WIN_W`/`WIN_H` in the script), so every number is traceable to
+something measured. `SHOW_FIVE_SENSES` toggles the two fine-print lines carrying
+the five-senses motif without disturbing the layout.
+
+**`model`** rebuilds the bottle as a lathe. The source scan is 205k triangles
+with no normals and roughly half its faces wound inward, which shades as
+blotches; it measures as a surface of revolution to within 1.2% at every height,
+so the script extracts the radial profile, smooths it with an edge-preserving
+filter (a plain blur would round off the characteristic shoulder knee) and
+lathes it — 18.6k triangles with analytic normals. The label rides on its own
+partial-cylinder shell whose wrap arc is derived from the texture aspect, so the
+artwork never stretches. Glass splits at the fill line so the neck reads empty.
+A winding assertion runs before the GLB is written.
+
+Materials stay plain PBR in the GLB so it remains valid glTF; `GltfBottle.tsx`
+promotes the glass to a transmissive `MeshPhysicalMaterial` at runtime.
+
+Append `?bottle-front` to any URL to park the idle rotation square-on, which is
+what the bottle screenshots use:
+
+```bash
+BASE_URL=http://localhost:3100 bunx playwright test tests/bottle-shots.spec.ts
+```
+
+Note that transmission is expensive under software WebGL — on a machine without
+a GPU the full QA suite runs several minutes per viewport and back-to-back
+viewports can exhaust the renderer. Run a single width when debugging.
+
 ## Visual QA harness
 
 `tests/visual-qa.spec.ts` loads the site headless at 1920 / 1440 / 1024 / 768 / 390,
@@ -56,6 +107,7 @@ repo root):
 | `heritage.webp` | img_5031.webp | heritage portrait |
 | `terroir.jpg` | pexels-…2767086.jpg (resized 2800w) | terroir full-bleed |
 | `elevate.jpg` | elevate.jpg | CTA backdrop |
+| `bottle-label.png` | `bun run label` (not a photo) | hero bottle label texture |
 
 Replace any slot with a higher-res photo of the same name and the site picks
 it up with no code changes.
