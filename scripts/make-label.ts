@@ -15,10 +15,28 @@ import { readFileSync } from 'node:fs'
 const DIR = 'assets/label-src'
 const OUT = 'public/images/bottle-label.png'
 
-/** Paper aspect (width / height), measured from the rectified label. */
-const ASPECT = 0.765
+/**
+ * Element positions below are in the coordinate frame of the rectified photo
+ * (assets/label-src/label-rectified.png), which covers a 156-degree arc of the
+ * bottle. The paper itself wraps further than the photo can see, so the texture is
+ * widened to a 180-degree arc and the measured frame is centred inside it. Working
+ * in the measured frame keeps every number traceable to something observed.
+ */
+const WIN_W = 1544
+const WIN_H = 2109
+const WIN_ARC = 156
+const PAPER_ARC = 180
+
+const PAPER_W = (WIN_W * PAPER_ARC) / WIN_ARC
+const WIN_OFFSET = (PAPER_W - WIN_W) / 2
+const ASPECT = PAPER_W / WIN_H
+
 const LABEL_W = 2048
 const LABEL_H = Math.round(LABEL_W / ASPECT)
+
+/** Measured-frame pixel -> texture pixel. */
+const PX = (xw: number) => ((xw + WIN_OFFSET) / PAPER_W) * LABEL_W
+const PY = (yw: number) => (yw / WIN_H) * LABEL_H
 
 /**
  * The real label carries the brand's five-senses line. It reads as authentic fine
@@ -107,79 +125,77 @@ function artBox(name: string) {
   return { w: a.w, h: a.h }
 }
 
-// ── layout, as fractions of the paper ───────────────────────────────────────────
+// ── layout ──────────────────────────────────────────────────────────────────────
+// X/Y take fractions of the *texture*; PX/PY take measured-frame pixels.
 const X = (u: number) => u * LABEL_W
 const Y = (v: number) => v * LABEL_H
 
-const RULE_L = 0.035
-const RULE_R = 0.965
+/** Paper side margins, outside the printed design. */
+const RULE_L = 0.028
+const RULE_R = 0.972
 
 const rule = (v: number, sw = 0.0016, opacity = 0.85) =>
-  `<line x1="${X(RULE_L).toFixed(1)}" y1="${Y(v).toFixed(1)}" x2="${X(RULE_R).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${INK}" stroke-width="${(sw * LABEL_W).toFixed(2)}" opacity="${opacity}"/>`
+  `<line x1="${X(RULE_L).toFixed(1)}" y1="${PY(v * WIN_H).toFixed(1)}" x2="${X(RULE_R).toFixed(1)}" y2="${PY(v * WIN_H).toFixed(1)}" stroke="${INK}" stroke-width="${(sw * LABEL_W).toFixed(2)}" opacity="${opacity}"/>`
 
 const dashRule = (v: number) =>
-  `<line x1="${X(RULE_L).toFixed(1)}" y1="${Y(v).toFixed(1)}" x2="${X(RULE_R).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${INK}" stroke-width="${(0.0016 * LABEL_W).toFixed(2)}" stroke-dasharray="${(0.009 * LABEL_W).toFixed(1)} ${(0.007 * LABEL_W).toFixed(1)}" opacity="0.8"/>`
+  `<line x1="${X(RULE_L).toFixed(1)}" y1="${Y(v).toFixed(1)}" x2="${X(RULE_R).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${INK}" stroke-width="${(0.0014 * LABEL_W).toFixed(2)}" stroke-dasharray="${(0.008 * LABEL_W).toFixed(1)} ${(0.006 * LABEL_W).toFixed(1)}" opacity="0.8"/>`
 
 const vDash = (u: number, v0: number, v1: number) =>
-  `<line x1="${X(u).toFixed(1)}" y1="${Y(v0).toFixed(1)}" x2="${X(u).toFixed(1)}" y2="${Y(v1).toFixed(1)}" stroke="${INK}" stroke-width="${(0.0022 * LABEL_W).toFixed(2)}" stroke-dasharray="${(0.010 * LABEL_W).toFixed(1)} ${(0.008 * LABEL_W).toFixed(1)}" opacity="0.85"/>`
+  `<line x1="${X(u).toFixed(1)}" y1="${Y(v0).toFixed(1)}" x2="${X(u).toFixed(1)}" y2="${Y(v1).toFixed(1)}" stroke="${INK}" stroke-width="${(0.0020 * LABEL_W).toFixed(2)}" stroke-dasharray="${(0.009 * LABEL_W).toFixed(1)} ${(0.007 * LABEL_W).toFixed(1)}" opacity="0.85"/>`
 
-const crestBox = artBox('crest')
-const calliBox = artBox('calligraphy')
-const indriBox = artBox('wordmark-indri')
-const smBox = artBox('line-single-malt')
-const iwBox = artBox('line-indian-whisky')
-const btBox = artBox('band-text')
-
-const GOLD_V0 = 0.798
-const GOLD_V1 = 0.858
-const DIV_1 = 0.3005
-const DIV_2 = 0.6072
+/** Statutory cell dividers, measured off the rectified photo. */
+const DIV_1 = PX(450) / LABEL_W
+const DIV_2 = PX(945) / LABEL_W
+const CENTRE = PX(764) / LABEL_W
 
 const body: string[] = [
   // Piccadily crest block, upper left
-  art('crest', { x: X(0.1202), y: Y(0.0498), w: X(0.1989 - 0.1202) }),
-  text(MEDIUM, 'PICCADILY', { x: X(0.156), y: Y(0.1460), size: LABEL_H * 0.0215, tracking: LABEL_W * 0.0085, anchor: 'middle' }),
-  text(REGULAR, '–  SINCE : 1967  –', { x: X(0.156), y: Y(0.1645), size: LABEL_H * 0.0104, tracking: LABEL_W * 0.0028, anchor: 'middle' }),
+  art('crest', { x: PX(159), y: PY(105), w: PX(286) - PX(159) }),
+  text(MEDIUM, 'PICCADILY', { x: PX(217), y: PY(308), size: LABEL_H * 0.0215, tracking: LABEL_W * 0.0072, anchor: 'middle' }),
+  text(REGULAR, '\u2013  SINCE : 1967  \u2013', { x: PX(219), y: PY(347), size: LABEL_H * 0.0104, tracking: LABEL_W * 0.0024, anchor: 'middle' }),
 
   // brush logotype and its bindu
-  `<circle cx="${X(0.6023).toFixed(1)}" cy="${Y(0.0654).toFixed(1)}" r="${(0.0276 * LABEL_W).toFixed(1)}" fill="#b21e28"/>`,
-  art('calligraphy', { x: X(0.4764), y: Y(0.0982), w: X(0.9486 - 0.4764) }),
+  `<circle cx="${PX(937).toFixed(1)}" cy="${PY(138).toFixed(1)}" r="${((PX(982) - PX(893)) / 2).toFixed(1)}" fill="#b21e28" transform="scale(1)"/>`,
+  art('calligraphy', { x: PX(734), y: PY(207), w: PX(1496) - PX(734) }),
 
   // primary lockup
-  art('wordmark-indri', { x: X(0.0415), y: Y(0.3717), w: X(0.4393 - 0.0415) }, 'url(#goldText)'),
-  art('line-single-malt', { x: X(0.0427), y: Y(0.4841), w: X(0.4461 - 0.0427) }),
-  art('line-indian-whisky', { x: X(0.0390), y: Y(0.5353), w: X(0.4480 - 0.0390) }),
+  art('wordmark-indri', { x: PX(32), y: PY(784), w: PX(674) - PX(32) }, 'url(#goldText)'),
+  art('line-single-malt', { x: PX(34), y: PY(1021), w: PX(685) - PX(34) }),
+  art('line-indian-whisky', { x: PX(28), y: PY(1129), w: PX(688) - PX(28) }),
 
   // provenance strip
   rule(0.657),
-  text(MEDIUM, 'NON CHILL-FILTERED', { x: X(RULE_L + 0.004), y: Y(0.695), size: LABEL_H * 0.0163, tracking: LABEL_W * 0.0015 }),
-  text(MEDIUM, 'NO ADDED COLOUR', { x: X(RULE_R - 0.004), y: Y(0.695), size: LABEL_H * 0.0163, tracking: LABEL_W * 0.0015, anchor: 'end' }),
+  text(MEDIUM, 'NON CHILL-FILTERED', { x: X(RULE_L + 0.006), y: Y(0.695), size: LABEL_H * 0.0163, tracking: LABEL_W * 0.0013 }),
+  text(MEDIUM, 'NO ADDED COLOUR', { x: X(RULE_R - 0.006), y: Y(0.695), size: LABEL_H * 0.0163, tracking: LABEL_W * 0.0013, anchor: 'end' }),
   rule(0.705),
 ]
 
 if (SHOW_FIVE_SENSES) {
   body.push(
-    text(ITALIC, 'Indri in Sanskrit Refers to The Five Senses or Indriya', { x: X(0.5), y: Y(0.7435), size: LABEL_H * 0.0208, anchor: 'middle' }),
-    text(MEDIUM, 'SMELL  •  TASTE  •  TOUCH  •  SIGHT  •  SOUND', { x: X(0.5), y: Y(0.7865), size: LABEL_H * 0.0186, tracking: LABEL_W * 0.0032, anchor: 'middle' }),
+    text(ITALIC, 'Indri in Sanskrit Refers to The Five Senses or Indriya', { x: X(CENTRE), y: Y(0.7435), size: LABEL_H * 0.0208, anchor: 'middle' }),
+    text(MEDIUM, 'SMELL  \u2022  TASTE  \u2022  TOUCH  \u2022  SIGHT  \u2022  SOUND', { x: X(CENTRE), y: Y(0.7865), size: LABEL_H * 0.0186, tracking: LABEL_W * 0.0028, anchor: 'middle' }),
   )
 }
 
+const GOLD_V0 = 0.798
+const GOLD_V1 = 0.858
+
 body.push(
   rule(0.793),
-  // gold expression band
+  // gold expression band, full bleed across the paper
   `<rect x="0" y="${Y(GOLD_V0).toFixed(1)}" width="${LABEL_W}" height="${(Y(GOLD_V1) - Y(GOLD_V0)).toFixed(1)}" fill="url(#goldBand)"/>`,
-  art('band-text', { x: X(0.5) - X(0.5 * 0.585), y: Y(0.812), w: X(0.585) }),
+  art('band-text', { x: X(CENTRE) - (PX(1180) - PX(430)) / 2, y: Y(0.812), w: PX(1180) - PX(430) }),
   rule(0.862),
 
   // statutory row
   vDash(DIV_1, 0.874, 0.936),
   vDash(DIV_2, 0.874, 0.936),
-  text(REGULAR, '46 % v/v', { x: X(DIV_1 / 2), y: Y(0.9235), size: LABEL_H * 0.0242, anchor: 'middle' }),
-  text(MEDIUM, 'NET QTY.', { x: X((DIV_1 + DIV_2) / 2), y: Y(0.8955), size: LABEL_H * 0.0140, tracking: LABEL_W * 0.0012, anchor: 'middle' }),
+  text(REGULAR, '46 % v/v', { x: X((RULE_L + DIV_1) / 2), y: Y(0.9235), size: LABEL_H * 0.0242, anchor: 'middle' }),
+  text(MEDIUM, 'NET QTY.', { x: X((DIV_1 + DIV_2) / 2), y: Y(0.8955), size: LABEL_H * 0.0140, tracking: LABEL_W * 0.0010, anchor: 'middle' }),
   text(REGULAR, '750 ml', { x: X((DIV_1 + DIV_2) / 2), y: Y(0.9295), size: LABEL_H * 0.0262, anchor: 'middle' }),
-  text(REGULAR, '80.5° Proof', { x: X((DIV_2 + 1) / 2), y: Y(0.9235), size: LABEL_H * 0.0232, anchor: 'middle' }),
+  text(REGULAR, '80.5\u00b0 Proof', { x: X((DIV_2 + RULE_R) / 2), y: Y(0.9235), size: LABEL_H * 0.0232, anchor: 'middle' }),
   dashRule(0.9415),
-  text(SEMIBOLD, 'PRODUCE OF INDIA', { x: X(0.5), y: Y(0.9755), size: LABEL_H * 0.0140, tracking: LABEL_W * 0.0030, anchor: 'middle' }),
+  text(SEMIBOLD, 'PRODUCE OF INDIA', { x: X(CENTRE), y: Y(0.9755), size: LABEL_H * 0.0140, tracking: LABEL_W * 0.0026, anchor: 'middle' }),
 )
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${LABEL_W}" height="${LABEL_H}" viewBox="0 0 ${LABEL_W} ${LABEL_H}">

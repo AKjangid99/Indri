@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useRef } from 'react'
+import { Suspense, useMemo, useRef } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import { ContactShadows, Environment, Lightformer } from '@react-three/drei'
 import type { MotionValue } from 'framer-motion'
@@ -18,10 +18,15 @@ function smooth(a: number, b: number, v: number) {
 function Rig({ accent, scroll }: Props) {
   const group = useRef<THREE.Group>(null)
   const idle = useRef(0)
+  // ?bottle-front parks the idle rotation so QA can shoot the label square-on.
+  const front = useMemo(
+    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('bottle-front'),
+    [],
+  )
 
   useFrame((state, delta) => {
     if (!group.current) return
-    idle.current += delta * 0.14
+    if (!front) idle.current += delta * 0.14
     const p = scroll.get()
     const wide = state.size.width >= 1024
     const narrow = state.size.width < 768
@@ -72,17 +77,26 @@ export default function BottleCanvas({ accent, scroll }: Props) {
         gl.toneMapping = THREE.ACESFilmicToneMapping
       }}
     >
-      <ambientLight intensity={0.3} color="#ffe8c4" />
-      <spotLight position={[4, 6, 4]} angle={0.5} penumbra={1} intensity={2.4} color="#ffd9a0" />
-      <directionalLight position={[-5, 3, -4]} intensity={1.5} color="#C8892A" />
+      <ambientLight intensity={0.24} color="#ffe8c4" />
+      <spotLight position={[4, 6, 4]} angle={0.5} penumbra={1} intensity={2.1} color="#ffd9a0" />
+      <directionalLight position={[-5, 3, -4]} intensity={1.2} color="#C8892A" />
+      {/* Grazing key from the front-left is what lights the label paper. */}
+      <directionalLight position={[-2.2, 1.4, 5]} intensity={1.5} color="#fff4e2" />
       <pointLight position={[0, 1.2, -3]} intensity={0.7} color="#A15C2B" />
 
       <Suspense fallback={null}>
         <Rig accent={accent} scroll={scroll} />
         <Particles />
         <ContactShadows position={[0, -1.42, 0]} opacity={0.55} scale={7} blur={2.6} far={3} color="#000000" />
-        <Environment resolution={64} frames={1}>
-          <Lightformer intensity={2.2} position={[0, 2, 4]} scale={[6, 3, 1]} color="#fff2dd" />
+        {/*
+          Transmission refracts the environment, so this is doing real work now rather
+          than only lighting — hence the higher resolution and the tall soft strips,
+          which give the glass the vertical highlights a studio softbox would.
+        */}
+        <Environment resolution={256} frames={1}>
+          <Lightformer intensity={1.6} position={[0, 2, 4]} scale={[6, 3, 1]} color="#fff2dd" />
+          <Lightformer form="rect" intensity={1.7} position={[-2.6, 0.6, 3]} rotation-y={0.5} scale={[1.1, 5, 1]} color="#fffaf0" />
+          <Lightformer form="rect" intensity={1.1} position={[2.8, 0.4, 2.4]} rotation-y={-0.6} scale={[0.8, 4.5, 1]} color="#ffe7c2" />
           <Lightformer intensity={1.3} position={[-4, 1, -2]} rotation-y={0.6} scale={[4, 2, 1]} color="#C8892A" />
           <Lightformer intensity={0.9} position={[4, 0, -2]} rotation-y={-0.6} scale={[3, 2, 1]} color="#8a5a20" />
         </Environment>

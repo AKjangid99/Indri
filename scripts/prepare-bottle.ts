@@ -1,3 +1,18 @@
+/**
+ * Rebuilds the Indri bottle as a lathe and writes the runtime GLB.
+ *
+ * The source scan is 205k triangles with no normals and roughly half its faces
+ * wound inward, so per-face normal accumulation cancels out and shades as blotches.
+ * Measuring it showed the bottle is a surface of revolution to within 1.2% at every
+ * height, so instead of smoothing the noise we extract the radial profile and lathe
+ * it: consistent winding, analytic normals, a fraction of the triangles.
+ *
+ * The label rides on its own partial-cylinder shell just proud of the glass, which
+ * gives it exact UVs. The previous approach bucketed scan triangles by UV range and
+ * clipped the artwork mid-word.
+ *
+ *   bun scripts/prepare-bottle.ts
+ */
 import { Document, NodeIO } from '@gltf-transform/core'
 import { readFileSync } from 'node:fs'
 
@@ -5,158 +20,357 @@ const SRC = '3d_Modal/indri_bottle.glb'
 const OUT = 'public/models/indri_bottle_textured.glb'
 const LABEL_PNG = 'public/images/bottle-label.png'
 
-const LABEL_U: [number, number] = [0.3, 0.7]
-const LABEL_T: [number, number] = [0.06, 0.53]
+/**
+ * Lathe resolution. 128 segments puts the chord error well under a pixel at hero
+ * scale, and because normals are analytic the shading stays smooth regardless.
+ */
+const SEGMENTS = 128
+/** Slices used to measure the profile; rings are then placed adaptively along it. */
+const SLICES = 512
+/** Max radial deviation allowed when simplifying the profile into rings. */
+const RING_TOLERANCE = 0.0005
+
+/** Cap capsule starts at the radius dip measured just under it. */
+const CAP_Y = 0.70
+/**
+ * Spirit fill line, read off the straight-on product photo. Splitting the lathe here
+ * lets the neck above it stay near-clear while the body carries the amber, which is
+ * what actually sells it as a part-full bottle rather than a solid amber shape.
+ */
+const FILL_Y = 0.37
+/**
+ * Label band in model Y, mapped from the straight-on product photo against the
+ * bottle's full height.
+ */
+const LABEL_Y0 = -0.8005
+const LABEL_Y1 = -0.0245
+/** Sits the paper off the glass so it never z-fights. */
+const LABEL_LIFT = 0.004
+/** Texture aspect; the wrap arc is derived from it so the artwork never stretches. */
+const LABEL_ASPECT = 0.8449
 
 const io = new NodeIO()
-const doc = await io.read(SRC)
-const prim0 = doc.getRoot().listMeshes()[0].listPrimitives()[0]
+const src = await io.read(SRC)
+const prim = src.getRoot().listMeshes()[0].listPrimitives()[0]
+const pos = prim.getAttribute('POSITION')!.getArray() as Float32Array
+const count = prim.getAttribute('POSITION')!.getCount()
 
-const pos = prim0.getAttribute('POSITION')!.getArray() as Float32Array
-const count = prim0.getAttribute('POSITION')!.getCount()
-const idxArr = prim0.getIndices()?.getArray() as Uint32Array | Uint16Array | null
-const triCount = idxArr ? idxArr.length / 3 : count / 3
-const triAt = (ti: number, k: number) => (idxArr ? idxArr[ti * 3 + k] : ti * 3 + k)
-
+// ── axis and extent ─────────────────────────────────────────────────────────────
 let minY = Infinity
 let maxY = -Infinity
+let cx = 0
+let cz = 0
 for (let i = 0; i < count; i++) {
   const y = pos[i * 3 + 1]
   if (y < minY) minY = y
   if (y > maxY) maxY = y
+  cx += pos[i * 3]
+  cz += pos[i * 3 + 2]
 }
-const hgt = maxY - minY
+cx /= count
+cz /= count
+const height = maxY - minY
+console.log(`source: ${count} verts, y ${minY.toFixed(4)}..${maxY.toFixed(4)}, axis (${cx.toFixed(4)}, ${cz.toFixed(4)})`)
 
-const uv = new Float32Array(count * 2)
+// ── radial profile, median per slice ────────────────────────────────────────────
+const buckets: number[][] = Array.from({ length: SLICES }, () => [])
 for (let i = 0; i < count; i++) {
-  uv[i * 2] = Math.atan2(pos[i * 3], pos[i * 3 + 2]) / (Math.PI * 2) + 0.5
-  uv[i * 2 + 1] = (pos[i * 3 + 1] - minY) / hgt
+  const k = Math.min(SLICES - 1, Math.floor(((pos[i * 3 + 1] - minY) / height) * SLICES))
+  buckets[k].push(Math.hypot(pos[i * 3] - cx, pos[i * 3 + 2] - cz))
+}
+const raw: number[] = buckets.map((b) => {
+  if (!b.length) return NaN
+  b.sort((p, q) => p - q)
+  return b[b.length >> 1]
+})
+// fill any empty slice by nearest neighbour so the profile is continuous
+for (let k = 0; k < SLICES; k++) {
+  if (!Number.isNaN(raw[k])) continue
+  let a = k
+  let b = k
+  while (a >= 0 && Number.isNaN(raw[a])) a--
+  while (b < SLICES && Number.isNaN(raw[b])) b++
+  raw[k] = Number.isNaN(raw[a]) ? raw[b] : Number.isNaN(raw[b]) ? raw[a] : (raw[a] + raw[b]) / 2
 }
 
-const nrm = new Float32Array(count * 3)
-for (let ti = 0; ti < triCount; ti++) {
-  const a = triAt(ti, 0)
-  const b = triAt(ti, 1)
-  const c = triAt(ti, 2)
-  const e1 = [pos[b * 3] - pos[a * 3], pos[b * 3 + 1] - pos[a * 3 + 1], pos[b * 3 + 2] - pos[a * 3 + 2]]
-  const e2 = [pos[c * 3] - pos[a * 3], pos[c * 3 + 1] - pos[a * 3 + 1], pos[c * 3 + 2] - pos[a * 3 + 2]]
-  const n = [
-    e1[1] * e2[2] - e1[2] * e2[1],
-    e1[2] * e2[0] - e1[0] * e2[2],
-    e1[0] * e2[1] - e1[1] * e2[0],
-  ]
-  for (const vi of [a, b, c]) {
-    nrm[vi * 3] += n[0]
-    nrm[vi * 3 + 1] += n[1]
-    nrm[vi * 3 + 2] += n[2]
+/**
+ * Edge-preserving smoothing. A plain blur would round off the shoulder knee, which
+ * drops 0.260 to 0.134 over 0.15 units and is characteristic of this bottle, so
+ * neighbours are weighted by radius difference as well as distance.
+ */
+function bilateral(p: number[], radius: number, sigmaR: number) {
+  const out = p.slice()
+  for (let k = 0; k < p.length; k++) {
+    let sw = 0
+    let acc = 0
+    for (let d = -radius; d <= radius; d++) {
+      const j = k + d
+      if (j < 0 || j >= p.length) continue
+      const wd = Math.exp((-d * d) / (2 * (radius / 2) ** 2))
+      const dr = p[j] - p[k]
+      const wr = Math.exp((-dr * dr) / (2 * sigmaR * sigmaR))
+      const w = wd * wr
+      sw += w
+      acc += w * p[j]
+    }
+    out[k] = acc / sw
   }
+  return out
 }
-for (let i = 0; i < count; i++) {
-  const x = nrm[i * 3]
-  const y = nrm[i * 3 + 1]
-  const z = nrm[i * 3 + 2]
-  const l = Math.hypot(x, y, z) || 1
-  nrm[i * 3] = x / l
-  nrm[i * 3 + 1] = y / l
-  nrm[i * 3 + 2] = z / l
+const profile = bilateral(bilateral(raw, 6, 0.0035), 4, 0.0025)
+
+const yAt = (k: number) => minY + ((k + 0.5) / SLICES) * height
+const rAt = (k: number) => profile[Math.max(0, Math.min(SLICES - 1, k))]
+let jitterBefore = 0
+let jitterAfter = 0
+for (let k = 1; k < SLICES - 1; k++) {
+  jitterBefore += Math.abs(raw[k - 1] - 2 * raw[k] + raw[k + 1])
+  jitterAfter += Math.abs(profile[k - 1] - 2 * profile[k] + profile[k + 1])
 }
+console.log(
+  `profile: slice jitter ${(jitterBefore / SLICES).toExponential(2)} -> ${(jitterAfter / SLICES).toExponential(2)}`,
+)
 
-const buckets: number[][] = [[], [], [], [], [], []]
-for (let ti = 0; ti < triCount; ti++) {
-  let t = 0
-  let minU = 1
-  let maxU = 0
-  let minS = 1
-  let maxS = 0
-  for (let k = 0; k < 3; k++) {
-    const vi = triAt(ti, k)
-    t += uv[vi * 2 + 1] / 3
-    const u = uv[vi * 2]
-    const s = (u + 0.5) % 1
-    if (u < minU) minU = u
-    if (u > maxU) maxU = u
-    if (s < minS) minS = s
-    if (s > maxS) maxS = s
-  }
-  const cu = (minU + maxU) / 2
-  let m = 0
-  if (t > 0.8) m = 1
-  else if (t < 0.06) m = 5
-  else if (t >= LABEL_T[0] && t <= LABEL_T[1]) {
-    if (maxU - minU < 0.2 && cu > LABEL_U[0] && cu < LABEL_U[1]) m = 2
-    else if (maxS - minS < 0.2 && (minS + maxS) / 2 > LABEL_U[0] && (minS + maxS) / 2 < LABEL_U[1]) m = 3
-    else m = 4
-  }
-  buckets[m].push(ti)
-}
-
-const out = new Document()
-const buffer = out.createBuffer()
-const scene = out.createScene('world')
-const node = out.createNode('indri_bottle')
-const mesh = out.createMesh('indri_bottle')
-scene.addChild(node)
-node.setMesh(mesh)
-
-const labelTex = out.createTexture('label').setImage(readFileSync(LABEL_PNG)).setMimeType('image/png')
-
-const mk = (name: string) => out.createMaterial(name).setDoubleSided(true)
-const amber = mk('amber')
-  .setBaseColorFactor([0.64, 0.34, 0.1, 0.96])
-  .setRoughnessFactor(0.15)
-  .setAlphaMode('BLEND')
-const cap = mk('cap').setBaseColorFactor([0.05, 0.05, 0.05, 1]).setRoughnessFactor(0.4).setMetallicFactor(0.35)
-const label = mk('label').setBaseColorFactor([1, 1, 1, 1]).setRoughnessFactor(0.55)
-label.setBaseColorTexture(labelTex)
-const back = mk('back').setBaseColorFactor([0.96, 0.93, 0.86, 1]).setRoughnessFactor(0.65)
-const base = mk('base').setBaseColorFactor([0.81, 0.83, 0.84, 1]).setMetallicFactor(0.9).setRoughnessFactor(0.3)
-const mats = [amber, cap, label, label, back, base]
-
-const acc = (arr: Float32Array, type: 'VEC2' | 'VEC3') =>
-  out.createAccessor().setType(type).setArray(arr).setBuffer(buffer)
-
-buckets.forEach((tris, mi) => {
-  if (!tris.length) return
-  const map = new Map<number, number>()
-  const np: number[] = []
-  const nn: number[] = []
-  const nu: number[] = []
-  const ni: number[] = []
-  const remapU = mi === 2 || mi === 3
-  for (const ti of tris) {
-    for (let k = 0; k < 3; k++) {
-      const vi = triAt(ti, k)
-      const key = vi * 8 + mi
-      let nvi = map.get(key)
-      if (nvi === undefined) {
-        nvi = map.size
-        map.set(key, nvi)
-        np.push(pos[vi * 3], pos[vi * 3 + 1], pos[vi * 3 + 2])
-        nn.push(nrm[vi * 3], nrm[vi * 3 + 1], nrm[vi * 3 + 2])
-        let u = uv[vi * 2]
-        let v = uv[vi * 2 + 1]
-        if (remapU) {
-          if (mi === 3) u = (u + 0.5) % 1
-          u = (u - LABEL_U[0]) / (LABEL_U[1] - LABEL_U[0])
-          v = (LABEL_T[1] - v) / (LABEL_T[1] - LABEL_T[0])
-        }
-        nu.push(u, v)
+/**
+ * Douglas-Peucker over the (y, r) polyline. Rings land densely across the shoulder
+ * knee and the cap steps, sparsely along the near-straight body, which is what keeps
+ * the mesh small without visibly faceting the silhouette.
+ */
+function adaptiveRings(k0: number, k1: number, tol: number): number[] {
+  const keep = new Set<number>([k0, k1])
+  const stack: Array<[number, number]> = [[k0, k1]]
+  while (stack.length) {
+    const [a, b] = stack.pop()!
+    if (b - a < 2) continue
+    const ya = yAt(a)
+    const ra = rAt(a)
+    const slope = (rAt(b) - ra) / (yAt(b) - ya)
+    let worst = -1
+    let worstD = tol
+    for (let k = a + 1; k < b; k++) {
+      const d = Math.abs(rAt(k) - (ra + slope * (yAt(k) - ya)))
+      if (d > worstD) {
+        worstD = d
+        worst = k
       }
-      ni.push(nvi)
+    }
+    if (worst < 0) continue
+    keep.add(worst)
+    stack.push([a, worst], [worst, b])
+  }
+  // Cap the gap so long straight runs still get enough rings for smooth interpolation.
+  const sorted = [...keep].sort((p, q) => p - q)
+  const maxGap = Math.round(SLICES * 0.035)
+  const out: number[] = []
+  for (let i = 0; i < sorted.length; i++) {
+    out.push(sorted[i])
+    if (i === sorted.length - 1) break
+    const gap = sorted[i + 1] - sorted[i]
+    if (gap > maxGap) {
+      const n = Math.ceil(gap / maxGap)
+      for (let j = 1; j < n; j++) out.push(sorted[i] + Math.round((gap * j) / n))
     }
   }
-  const p = out
-    .createPrimitive()
-    .setAttribute('POSITION', acc(new Float32Array(np), 'VEC3'))
-    .setAttribute('NORMAL', acc(new Float32Array(nn), 'VEC3'))
-    .setAttribute('TEXCOORD_0', acc(new Float32Array(nu), 'VEC2'))
-    .setIndices(
-      out.createAccessor().setType('SCALAR').setArray(new Uint32Array(ni)).setBuffer(buffer),
-    )
-    .setMaterial(mats[mi])
-  mesh.addPrimitive(p)
-  console.log(`bucket ${mi}: ${tris.length} tris, ${map.size} verts`)
-})
+  return [...new Set(out)].sort((p, q) => p - q)
+}
 
-await io.write(OUT, out)
-console.log('wrote', OUT)
+// ── lathe ───────────────────────────────────────────────────────────────────────
+type Group = { name: string; pos: number[]; nrm: number[]; uv: number[]; idx: number[] }
+const mk = (name: string): Group => ({ name, pos: [], nrm: [], uv: [], idx: [] })
+const liquid = mk('liquid')
+const glass = mk('glass')
+const cap = mk('cap')
+
+/** Surface of revolution normal: (sin, -dr/dy, cos) / sqrt(1 + (dr/dy)^2). */
+function ring(g: Group, k: number, y: number, r: number) {
+  const kPrev = Math.max(0, k - 1)
+  const kNext = Math.min(SLICES - 1, k + 1)
+  const drdy = (rAt(kNext) - rAt(kPrev)) / (yAt(kNext) - yAt(kPrev))
+  const inv = 1 / Math.hypot(1, drdy)
+  const base = g.pos.length / 3
+  for (let s = 0; s <= SEGMENTS; s++) {
+    const th = (s / SEGMENTS) * Math.PI * 2
+    const sin = Math.sin(th)
+    const cos = Math.cos(th)
+    g.pos.push(r * sin, y, r * cos)
+    g.nrm.push(sin * inv, -drdy * inv, cos * inv)
+    g.uv.push(s / SEGMENTS, (y - minY) / height)
+  }
+  return base
+}
+
+function buildBody(g: Group, k0: number, k1: number) {
+  let prev = -1
+  const rings = adaptiveRings(k0, k1, RING_TOLERANCE)
+  for (const k of rings) {
+    const base = ring(g, k, yAt(k), rAt(k))
+    if (prev >= 0) {
+      for (let s = 0; s < SEGMENTS; s++) {
+        const a = prev + s
+        const b = prev + s + 1
+        const c = base + s
+        const d = base + s + 1
+        g.idx.push(a, b, c, b, d, c)
+      }
+    }
+    prev = base
+  }
+  console.log(`${g.name.padEnd(6)} rings ${rings.length} (from ${k1 - k0 + 1} slices)`)
+  return prev
+}
+
+/** Flat disc closing an end. `up` picks which way the normal and winding face. */
+function disc(g: Group, y: number, r: number, up: boolean, dimple: number) {
+  const centre = g.pos.length / 3
+  g.pos.push(0, y + (up ? 0 : dimple), 0)
+  g.nrm.push(0, up ? 1 : -1, 0)
+  g.uv.push(0.5, 0.5)
+  const rim = g.pos.length / 3
+  for (let s = 0; s <= SEGMENTS; s++) {
+    const th = (s / SEGMENTS) * Math.PI * 2
+    g.pos.push(r * Math.sin(th), y, r * Math.cos(th))
+    g.nrm.push(0, up ? 1 : -1, 0)
+    g.uv.push(0.5 + 0.5 * Math.sin(th), 0.5 + 0.5 * Math.cos(th))
+  }
+  for (let s = 0; s < SEGMENTS; s++) {
+    if (up) g.idx.push(centre, rim + s, rim + s + 1)
+    else g.idx.push(centre, rim + s + 1, rim + s)
+  }
+}
+
+const capK = Math.round(((CAP_Y - minY) / height) * SLICES)
+const fillK = Math.round(((FILL_Y - minY) / height) * SLICES)
+buildBody(liquid, 0, fillK)
+buildBody(glass, fillK, capK)
+// A shallow punt reads as a real bottle base without modelling the full dimple.
+disc(liquid, minY, rAt(0), false, height * 0.012)
+buildBody(cap, capK, SLICES - 1)
+disc(cap, yAt(SLICES - 1), rAt(SLICES - 1), true, 0)
+
+// ── label shell ─────────────────────────────────────────────────────────────────
+const label = mk('label')
+{
+  const k0 = Math.round(((LABEL_Y0 - minY) / height) * SLICES)
+  const k1 = Math.round(((LABEL_Y1 - minY) / height) * SLICES)
+  let rSum = 0
+  for (let k = k0; k <= k1; k++) rSum += rAt(k)
+  const rAvg = rSum / (k1 - k0 + 1)
+  // Derive the wrap from the texture so the artwork keeps its proportions.
+  const arc = (LABEL_ASPECT * (LABEL_Y1 - LABEL_Y0)) / rAvg
+  console.log(
+    `label: y ${LABEL_Y0} .. ${LABEL_Y1}, r~${rAvg.toFixed(4)}, arc ${((arc * 180) / Math.PI).toFixed(1)}deg`,
+  )
+  const COLS = 96
+  const rows = adaptiveRings(k0, k1, RING_TOLERANCE)
+  for (const k of rows) {
+    const y = yAt(k)
+    const r = rAt(k) + LABEL_LIFT
+    const kPrev = Math.max(0, k - 1)
+    const kNext = Math.min(SLICES - 1, k + 1)
+    const drdy = (rAt(kNext) - rAt(kPrev)) / (yAt(kNext) - yAt(kPrev))
+    const inv = 1 / Math.hypot(1, drdy)
+    const base = label.pos.length / 3
+    for (let s = 0; s <= COLS; s++) {
+      const th = (s / COLS - 0.5) * arc
+      const sin = Math.sin(th)
+      const cos = Math.cos(th)
+      label.pos.push(r * sin, y, r * cos)
+      label.nrm.push(sin * inv, -drdy * inv, cos * inv)
+      label.uv.push(s / COLS, (LABEL_Y1 - y) / (LABEL_Y1 - LABEL_Y0))
+    }
+    if (k > rows[0]) {
+      const prev = base - (COLS + 1)
+      for (let s = 0; s < COLS; s++) {
+        label.idx.push(prev + s, prev + s + 1, base + s, prev + s + 1, base + s + 1, base + s)
+      }
+    }
+  }
+}
+
+// ── write ───────────────────────────────────────────────────────────────────────
+const doc = new Document()
+const buffer = doc.createBuffer()
+const scene = doc.createScene('world')
+const node = doc.createNode('indri_bottle')
+const mesh = doc.createMesh('indri_bottle')
+scene.addChild(node)
+node.setMesh(mesh)
+doc.getRoot().setDefaultScene(scene)
+
+const labelTex = doc
+  .createTexture('label')
+  .setImage(readFileSync(LABEL_PNG))
+  .setMimeType('image/png')
+
+// Base factors only; the runtime promotes glass to a physical transmissive material.
+const matLiquid = doc
+  .createMaterial('liquid')
+  .setBaseColorFactor([0.55, 0.26, 0.07, 1])
+  .setRoughnessFactor(0.06)
+  .setMetallicFactor(0)
+const matGlass = doc
+  .createMaterial('glass')
+  .setBaseColorFactor([0.86, 0.72, 0.55, 1])
+  .setRoughnessFactor(0.06)
+  .setMetallicFactor(0)
+const matCap = doc
+  .createMaterial('cap')
+  .setBaseColorFactor([0.045, 0.043, 0.042, 1])
+  .setRoughnessFactor(0.38)
+  .setMetallicFactor(0.15)
+const matLabel = doc
+  .createMaterial('label')
+  .setBaseColorFactor([1, 1, 1, 1])
+  .setRoughnessFactor(0.72)
+  .setMetallicFactor(0)
+matLabel.setBaseColorTexture(labelTex)
+
+const acc = (arr: Float32Array, type: 'VEC2' | 'VEC3') =>
+  doc.createAccessor().setType(type).setArray(arr).setBuffer(buffer)
+
+for (const [g, mat] of [
+  [liquid, matLiquid],
+  [glass, matGlass],
+  [cap, matCap],
+  [label, matLabel],
+] as const) {
+  const p = doc
+    .createPrimitive()
+    .setAttribute('POSITION', acc(new Float32Array(g.pos), 'VEC3'))
+    .setAttribute('NORMAL', acc(new Float32Array(g.nrm), 'VEC3'))
+    .setAttribute('TEXCOORD_0', acc(new Float32Array(g.uv), 'VEC2'))
+    .setIndices(
+      doc
+        .createAccessor()
+        .setType('SCALAR')
+        .setArray(
+          g.pos.length / 3 <= 65535 ? new Uint16Array(g.idx) : new Uint32Array(g.idx),
+        )
+        .setBuffer(buffer),
+    )
+    .setMaterial(mat)
+  mesh.addPrimitive(p)
+  console.log(`${g.name.padEnd(6)} ${(g.pos.length / 3).toString().padStart(7)} verts  ${(g.idx.length / 3).toString().padStart(7)} tris`)
+}
+
+// The source scan had half its faces inverted and it shaded as blotches; a lathe
+// with flipped winding is invisible under front-face culling. Cheap to assert.
+for (const g of [liquid, glass, cap, label]) {
+  let disagree = 0
+  for (let t = 0; t < g.idx.length / 3; t++) {
+    const a = g.idx[t * 3]
+    const b = g.idx[t * 3 + 1]
+    const c = g.idx[t * 3 + 2]
+    const e1 = [g.pos[b * 3] - g.pos[a * 3], g.pos[b * 3 + 1] - g.pos[a * 3 + 1], g.pos[b * 3 + 2] - g.pos[a * 3 + 2]]
+    const e2 = [g.pos[c * 3] - g.pos[a * 3], g.pos[c * 3 + 1] - g.pos[a * 3 + 1], g.pos[c * 3 + 2] - g.pos[a * 3 + 2]]
+    const gx = e1[1] * e2[2] - e1[2] * e2[1]
+    const gy = e1[2] * e2[0] - e1[0] * e2[2]
+    const gz = e1[0] * e2[1] - e1[1] * e2[0]
+    if (gx * g.nrm[a * 3] + gy * g.nrm[a * 3 + 1] + gz * g.nrm[a * 3 + 2] <= 0) disagree++
+  }
+  if (disagree) throw new Error(`${g.name}: ${disagree} triangles wound against their normals`)
+}
+
+await io.write(OUT, doc)
+const { size } = await import('node:fs').then((m) => m.promises.stat(OUT))
+console.log(`wrote ${OUT} (${(size / 1024 / 1024).toFixed(2)} MB)`)
