@@ -40,6 +40,20 @@ const CAP_Y = 0.70
  */
 const FILL_Y = 0.62
 /**
+ * Real bottle wall, base slab and punt rise, in model units (radius 0.24 ~ 39mm, so
+ * the bottle is ~1 unit per 163mm). Giving the cavity a real inset is what produces
+ * the thick glass base and the clear rim of glass around the whisky.
+ */
+const WALL = 0.018
+/**
+ * The whisky volume is built past its rest level and the runtime clips it with a
+ * world-horizontal plane, so the free surface stays level while the bottle tumbles.
+ * Without the overshoot the geometry would run out on the rising side of a tilt.
+ */
+const LIQUID_MAX_Y = 0.70
+const BASE_THICK = 0.115
+const PUNT_H = 0.055
+/**
  * Label band in model Y, mapped from the straight-on product photo against the
  * bottle's full height.
  */
@@ -176,8 +190,13 @@ function adaptiveRings(k0: number, k1: number, tol: number): number[] {
 }
 
 // ── lathe ───────────────────────────────────────────────────────────────────────
-type Group = { name: string; pos: number[]; nrm: number[]; uv: number[]; idx: number[] }
-const mk = (name: string): Group => ({ name, pos: [], nrm: [], uv: [], idx: [] })
+type Group = { name: string; pos: number[]; nrm: number[]; uv: number[]; col: number[]; idx: number[] }
+const mk = (name: string): Group => ({ name, pos: [], nrm: [], uv: [], col: [], idx: [] })
+
+/** Pads the colour channel up to the vertex count for geometry that skips shading. */
+function fillColour(g: Group, v: number) {
+  while (g.col.length < g.pos.length) g.col.push(v, v, v)
+}
 const liquid = mk('liquid')
 const glass = mk('glass')
 const cap = mk('cap')
@@ -221,37 +240,192 @@ function buildBody(g: Group, k0: number, k1: number, vAt: (y: number) => number)
   return prev
 }
 
-/** Flat disc closing an end. `up` picks which way the normal and winding face. */
-function disc(g: Group, y: number, r: number, up: boolean, dimple: number) {
-  const centre = g.pos.length / 3
-  g.pos.push(0, y + (up ? 0 : dimple), 0)
+/**
+ * Domed closure. `rise` lifts the centre relative to the rim, which is how the punt
+ * is formed: the outer base is pushed up into the bottle and the cavity floor follows
+ * it, leaving glass that is thickest at the rim and thinnest over the apex.
+ */
+function dome(g: Group, yRim: number, r: number, rise: number, up: boolean, vAt: (y: number) => number) {
+  const RINGS = 10
+  const yApex = yRim + rise
+
+  // Single apex vertex fanned to the first ring; a full ring at radius 0 would emit
+  // a band of zero-area triangles.
+  const apex = g.pos.length / 3
+  g.pos.push(0, yApex, 0)
   g.nrm.push(0, up ? 1 : -1, 0)
-  g.uv.push(0.02, 0.5)
-  const rim = g.pos.length / 3
-  for (let s = 0; s <= SEGMENTS; s++) {
-    const th = (s / SEGMENTS) * Math.PI * 2
-    g.pos.push(r * Math.sin(th), y, r * Math.cos(th))
-    g.nrm.push(0, up ? 1 : -1, 0)
-    g.uv.push(0.02, 0.5)
+  g.uv.push(0.02, vAt(yApex))
+
+  let prev = -1
+  for (let i = 1; i <= RINGS; i++) {
+    const t = i / RINGS
+    const rr = r * t
+    const y = yRim + rise * (1 - t * t)
+    // Surface slope of the dome: d(rise*(1-t^2)) / d(r*t).
+    const slope = r > 0 ? (-2 * rise * t) / r : 0
+    const inv = 1 / Math.hypot(1, slope)
+    const base = g.pos.length / 3
+    for (let sgi = 0; sgi <= SEGMENTS; sgi++) {
+      const th = (sgi / SEGMENTS) * Math.PI * 2 - Math.PI
+      const sin = Math.sin(th)
+      const cos = Math.cos(th)
+      g.pos.push(rr * sin, y, rr * cos)
+      const ny = up ? inv : -inv
+      const nr = up ? -slope * inv : slope * inv
+      g.nrm.push(nr * sin, ny, nr * cos)
+      g.uv.push(0.02, vAt(y))
+    }
+    if (prev < 0) {
+      for (let sgi = 0; sgi < SEGMENTS; sgi++) {
+        if (up) g.idx.push(apex, base + sgi + 1, base + sgi)
+        else g.idx.push(apex, base + sgi, base + sgi + 1)
+      }
+    } else {
+      for (let sgi = 0; sgi < SEGMENTS; sgi++) {
+        const a = prev + sgi
+        const b = prev + sgi + 1
+        const c = base + sgi
+        const d = base + sgi + 1
+        // Rings run inner -> outer, reversing the sense versus the body lathe.
+        if (up) g.idx.push(a, c, b, b, c, d)
+        else g.idx.push(a, b, c, b, d, c)
+      }
+    }
+    prev = base
   }
-  for (let s = 0; s < SEGMENTS; s++) {
-    if (up) g.idx.push(centre, rim + s, rim + s + 1)
-    else g.idx.push(centre, rim + s + 1, rim + s)
+}
+
+function buildBody(g: Group, k0: number, k1: number, vAt: (y: number) => number) {
+  let prev = -1
+  const rings = adaptiveRings(k0, k1, RING_TOLERANCE)
+  for (const k of rings) {
+    const base = ring(g, k, yAt(k), rAt(k), vAt)
+    if (prev >= 0) {
+      for (let s = 0; s < SEGMENTS; s++) {
+        const a = prev + s
+        const b = prev + s + 1
+        const c = base + s
+        const d = base + s + 1
+        g.idx.push(a, b, c, b, d, c)
+      }
+    }
+    prev = base
+  }
+  console.log(`${g.name.padEnd(6)} rings ${rings.length} (from ${k1 - k0 + 1} slices)`)
+  return prev
+}
+
+/**
+ * Domed closure. `rise` lifts the centre relative to the rim, which is how the punt
+ * is formed: the outer base is pushed up into the bottle and the cavity floor follows
+ * it, leaving glass that is thickest at the rim and thinnest over the apex.
+ */
+function dome(g: Group, yRim: number, r: number, rise: number, up: boolean, vAt: (y: number) => number) {
+  const RINGS = 10
+  let prev = -1
+  for (let i = 0; i <= RINGS; i++) {
+    const t = i / RINGS
+    const rr = r * t
+    const y = yRim + rise * (1 - t * t)
+    // Normal of the dome surface: slope is d(rise*(1-t^2))/d(r*t).
+    const slope = r > 0 ? (-2 * rise * t) / r : 0
+    const inv = 1 / Math.hypot(1, slope)
+    const base = g.pos.length / 3
+    for (let sgi = 0; sgi <= SEGMENTS; sgi++) {
+      const th = (sgi / SEGMENTS) * Math.PI * 2 - Math.PI
+      const sin = Math.sin(th)
+      const cos = Math.cos(th)
+      g.pos.push(rr * sin, y, rr * cos)
+      const ny = up ? inv : -inv
+      const nr = up ? -slope * inv : slope * inv
+      g.nrm.push(nr * sin, ny, nr * cos)
+      g.uv.push(0.02, vAt(y))
+    }
+    if (prev >= 0) {
+      for (let sgi = 0; sgi < SEGMENTS; sgi++) {
+        const a = prev + sgi
+        const b = prev + sgi + 1
+        const c = base + sgi
+        const d = base + sgi + 1
+        // Dome rings run inner -> outer, which reverses the sense relative to the
+        // body lathe's lower -> upper rings.
+        if (up) g.idx.push(a, c, b, b, c, d)
+        else g.idx.push(a, b, c, b, d, c)
+      }
+    }
+    prev = base
   }
 }
 
 const capK = Math.round(((CAP_Y - minY) / height) * SLICES)
-const fillK = Math.round(((FILL_Y - minY) / height) * SLICES)
-const vGlobal = (y: number) => (y - minY) / height
-buildBody(liquid, 0, fillK, vGlobal)
-buildBody(glass, fillK, capK, vGlobal)
-// A shallow punt reads as a real bottle base without modelling the full dimple.
-disc(liquid, minY, rAt(0), false, height * 0.012)
 // Capsule texture is authored top-down over the capsule's own extent.
 const capTop = yAt(SLICES - 1)
 const capBottom = yAt(capK)
+const vGlobal = (y: number) => (y - minY) / height
+
+// Glass is now one clear shell over the whole bottle; the whisky is a separate
+// volume inside it rather than a tinted stretch of the same surface.
+buildBody(glass, 0, capK, vGlobal)
+dome(glass, minY, rAt(0), PUNT_H, false, vGlobal)
+
+/**
+ * Whisky volume. Inset by the wall so a rim of clear glass reads around it, standing
+ * on the cavity floor above the solid base slab, and shaded by baked vertex colour so
+ * an opaque material still reads as depth — the deeper the spirit, the darker.
+ */
+{
+  const floorY = minY + BASE_THICK
+  const floorK = Math.round(((floorY - minY) / height) * SLICES)
+  const rIn = (k: number) => Math.max(0.001, rAt(k) - WALL)
+  const depthOf = (y: number) => (FILL_Y - y) / (FILL_Y - floorY)
+  const shade = (y: number) => {
+    const d = Math.min(1, Math.max(0, depthOf(y)))
+    return 1 - 0.55 * Math.pow(d, 0.7)
+  }
+
+  const topK = Math.round(((LIQUID_MAX_Y - minY) / height) * SLICES)
+  let prev = -1
+  const rings = adaptiveRings(floorK, topK, RING_TOLERANCE)
+  for (const k of rings) {
+    const y = yAt(k)
+    const r = rIn(k)
+    const kPrev = Math.max(0, k - 1)
+    const kNext = Math.min(SLICES - 1, k + 1)
+    const drdy = (rIn(kNext) - rIn(kPrev)) / (yAt(kNext) - yAt(kPrev))
+    const inv = 1 / Math.hypot(1, drdy)
+    const c = shade(y)
+    const base = liquid.pos.length / 3
+    for (let sgi = 0; sgi <= SEGMENTS; sgi++) {
+      const th = (sgi / SEGMENTS) * Math.PI * 2 - Math.PI
+      const sin = Math.sin(th)
+      const cos = Math.cos(th)
+      liquid.pos.push(r * sin, y, r * cos)
+      liquid.nrm.push(sin * inv, -drdy * inv, cos * inv)
+      liquid.uv.push(sgi / SEGMENTS, vGlobal(y))
+      liquid.col.push(c, c, c)
+    }
+    if (prev >= 0) {
+      for (let sgi = 0; sgi < SEGMENTS; sgi++) {
+        const a = prev + sgi
+        const b = prev + sgi + 1
+        const cc = base + sgi
+        const d = base + sgi + 1
+        liquid.idx.push(a, b, cc, b, d, cc)
+      }
+    }
+    prev = base
+  }
+  // Cavity floor follows the punt, so the whisky sits on a domed glass bed.
+  dome(liquid, floorY, rIn(floorK), PUNT_H, false, vGlobal)
+  fillColour(liquid, shade(floorY))
+  // No cap: the clipping plane defines the free surface and a separate disc fills it.
+  console.log(
+    `liquid: floor ${floorY.toFixed(3)} -> built to ${LIQUID_MAX_Y} (rest fill ${FILL_Y}), wall ${WALL}, base ${BASE_THICK}`,
+  )
+}
+
 buildBody(cap, capK, SLICES - 1, (y) => (capTop - y) / (capTop - capBottom))
-disc(cap, yAt(SLICES - 1), rAt(SLICES - 1), true, 0)
+dome(cap, yAt(SLICES - 1), rAt(SLICES - 1), 0, true, () => 0.02)
 
 // ── label shell ─────────────────────────────────────────────────────────────────
 const label = mk('label')
@@ -315,13 +489,13 @@ const capTex = doc
 // Base factors only; the runtime promotes glass to a physical transmissive material.
 const matLiquid = doc
   .createMaterial('liquid')
-  .setBaseColorFactor([0.55, 0.26, 0.07, 1])
-  .setRoughnessFactor(0.06)
+  .setBaseColorFactor([0.78, 0.42, 0.10, 1])
+  .setRoughnessFactor(0.14)
   .setMetallicFactor(0)
 const matGlass = doc
   .createMaterial('glass')
-  .setBaseColorFactor([0.86, 0.72, 0.55, 1])
-  .setRoughnessFactor(0.06)
+  .setBaseColorFactor([1, 1, 1, 1])
+  .setRoughnessFactor(0.05)
   .setMetallicFactor(0)
 const matCap = doc
   .createMaterial('cap')
@@ -360,6 +534,10 @@ for (const [g, mat] of [
         .setBuffer(buffer),
     )
     .setMaterial(mat)
+  // Baked depth shading, so an opaque spirit still reads as a volume.
+  if (g.col.length === g.pos.length) {
+    p.setAttribute('COLOR_0', acc(new Float32Array(g.col), 'VEC3'))
+  }
   mesh.addPrimitive(p)
   console.log(`${g.name.padEnd(6)} ${(g.pos.length / 3).toString().padStart(7)} verts  ${(g.idx.length / 3).toString().padStart(7)} tris`)
 }
@@ -377,6 +555,7 @@ for (const g of [liquid, glass, cap, label]) {
     const gx = e1[1] * e2[2] - e1[2] * e2[1]
     const gy = e1[2] * e2[0] - e1[0] * e2[2]
     const gz = e1[0] * e2[1] - e1[1] * e2[0]
+    if (Math.hypot(gx, gy, gz) < 1e-12) continue
     if (gx * g.nrm[a * 3] + gy * g.nrm[a * 3 + 1] + gz * g.nrm[a * 3 + 2] <= 0) disagree++
   }
   if (disagree) throw new Error(`${g.name}: ${disagree} triangles wound against their normals`)

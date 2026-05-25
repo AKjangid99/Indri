@@ -206,6 +206,8 @@ export default function BottleCanvas({ accent, scroll, onReady }: CanvasProps) {
       gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping
+        // The whisky volume is clipped per-material to keep its surface level.
+        gl.localClippingEnabled = true
       }}
     >
       <ambientLight intensity={0.24} color="#ffe8c4" />
@@ -214,6 +216,9 @@ export default function BottleCanvas({ accent, scroll, onReady }: CanvasProps) {
       {/* Grazing key from the front-left is what lights the label paper. */}
       <directionalLight position={[-2.2, 1.4, 5]} intensity={1.5} color="#fff4e2" />
       <pointLight position={[0, 1.2, -3]} intensity={0.7} color="#A15C2B" />
+      {/* Rim kickers: a clear bottle on a dark page needs its edges drawn. */}
+      <directionalLight position={[-3.4, 1.2, -2.6]} intensity={1.8} color="#ffd9a0" />
+      <directionalLight position={[3.6, 0.8, -2.2]} intensity={1.3} color="#ffe9c8" />
 
       <Suspense fallback={null}>
         <Rig accent={accent} scroll={scroll} />
@@ -226,11 +231,25 @@ export default function BottleCanvas({ accent, scroll, onReady }: CanvasProps) {
           which give the glass the vertical highlights a studio softbox would.
         */}
         <Environment resolution={256} frames={1}>
-          <Lightformer intensity={1.6} position={[0, 2, 4]} scale={[6, 3, 1]} color="#fff2dd" />
-          <Lightformer form="rect" intensity={1.7} position={[-2.6, 0.6, 3]} rotation-y={0.5} scale={[1.1, 5, 1]} color="#fffaf0" />
-          <Lightformer form="rect" intensity={1.1} position={[2.8, 0.4, 2.4]} rotation-y={-0.6} scale={[0.8, 4.5, 1]} color="#ffe7c2" />
-          <Lightformer intensity={1.3} position={[-4, 1, -2]} rotation-y={0.6} scale={[4, 2, 1]} color="#C8892A" />
-          <Lightformer intensity={0.9} position={[4, 0, -2]} rotation-y={-0.6} scale={[3, 2, 1]} color="#8a5a20" />
+          {/*
+            The backdrop panel is the important one. Clear glass has nothing to show
+            on a dark page, and transmission refracts the environment — so this stands
+            in for the white studio wall the reference video is shot against, lighting
+            the whisky from behind without lifting the page itself.
+          */}
+          <Lightformer
+            form="rect"
+            intensity={5.5}
+            position={[0, 0.3, -3.2]}
+            scale={[2.6, 4.6, 1]}
+            color="#fff0d4"
+          />
+          <Lightformer intensity={1.4} position={[0, 2, 4]} scale={[6, 3, 1]} color="#fff2dd" />
+          {/* Tall side strips read as softboxes down the glass edges. */}
+          <Lightformer form="rect" intensity={2.0} position={[-2.6, 0.6, 2.6]} rotation-y={0.5} scale={[1.0, 5, 1]} color="#fffaf0" />
+          <Lightformer form="rect" intensity={1.3} position={[2.8, 0.4, 2.2]} rotation-y={-0.6} scale={[0.8, 4.5, 1]} color="#ffe7c2" />
+          <Lightformer intensity={1.1} position={[-4, 1, -2]} rotation-y={0.6} scale={[4, 2, 1]} color="#C8892A" />
+          <Lightformer intensity={0.8} position={[4, 0, -2]} rotation-y={-0.6} scale={[3, 2, 1]} color="#8a5a20" />
         </Environment>
       </Suspense>
     </Canvas>

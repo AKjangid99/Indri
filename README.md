@@ -63,7 +63,38 @@ artwork never stretches. Glass splits at the fill line so the neck reads empty.
 A winding assertion runs before the GLB is written.
 
 Materials stay plain PBR in the GLB so it remains valid glTF; `GltfBottle.tsx`
-promotes the glass to a transmissive `MeshPhysicalMaterial` at runtime.
+promotes them at runtime.
+
+### Glass, spirit and refraction
+
+The bottle is a clear shell with a real cavity — an 18mm wall, a 115mm base slab
+and a punt domed up into it — so there is a rim of glass around the whisky and a
+genuinely thick base.
+
+Which material carries the transmission matters: three.js will not refract one
+transmissive material through another, so the **spirit** is transmissive (IOR
+1.36, the value for an ethanol-water mix at 46% ABV) and the **glass shell** is a
+thin alpha-blended surface carrying Fresnel and specular at IOR 1.52. That keeps
+the whisky volumetric, which is the thing worth spending the effect on.
+
+Attenuation takes a single scalar thickness, which renders flat, so a generated
+depth ramp is fed in as a `thicknessMap`: pale at the meniscus, richer near the
+base. The amber is solved rather than eyeballed — the ritual video's whisky
+measures `#c69552`, and because attenuation is exponential the attenuation colour
+is that target raised to the inverse of thickness/distance.
+
+A clear bottle on an obsidian page has nothing to refract, so the environment
+carries a warm backdrop panel behind the bottle stand-ing in for the video's white
+studio wall, plus rim kickers to draw the silhouette.
+
+### Level free surface
+
+The whisky volume is built past its rest level and clipped by a world-horizontal
+plane, so the surface stays level however the bottle tumbles. The exposed cut is
+filled by a disc: within the straight body a horizontal slice through a tilted
+cylinder is a true ellipse (semi-minor `r`, semi-major `r/cos tilt`), so the disc
+is scaled rather than rebuilt. Height and tilt both lag, which reads as inertia
+settling. This needs `gl.localClippingEnabled`.
 
 Append `?bottle-front` to any URL to park the idle rotation square-on, which is
 what the bottle screenshots use:
