@@ -1,16 +1,15 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Image from 'next/image'
 import type { MotionValue } from 'framer-motion'
 import { useReducedMotion } from 'framer-motion'
 import { webglAvailable } from '@/lib/utils'
 
-const BottleCanvas = dynamic(() => import('@/components/hero/BottleCanvas'), {
-  ssr: false,
-  loading: () => <FallbackBottle />,
-})
+// No loading placeholder: a static bottle that pops out for the 3D one reads as a
+// glitch on landing. The stage stays empty until the model is ready, then fades in.
+const BottleCanvas = dynamic(() => import('@/components/hero/BottleCanvas'), { ssr: false })
 
 function FallbackBottle() {
   return (
@@ -33,20 +32,26 @@ type Props = { accent: string; scroll: MotionValue<number> }
 
 export default function BottleStage({ accent, scroll }: Props) {
   const reduced = useReducedMotion()
-  const [webgl, setWebgl] = useState(false)
+  // null while undetermined, so we never flash the fallback before knowing.
+  const [webgl, setWebgl] = useState<boolean | null>(null)
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
     setWebgl(webglAvailable())
-    const id = setTimeout(() => setReady(true), 350)
-    return () => clearTimeout(id)
   }, [])
 
-  if (reduced || !webgl) return <FallbackBottle />
+  const onReady = useCallback(() => setReady(true), [])
+
+  // The static image is for people who genuinely cannot see the 3D one.
+  if (reduced || webgl === false) return <FallbackBottle />
+  if (webgl === null) return <div className="absolute inset-0" />
 
   return (
-    <div className="absolute inset-0">
-      {ready && <BottleCanvas accent={accent} scroll={scroll} />}
+    <div
+      className="absolute inset-0 transition-opacity duration-[900ms] ease-luxe"
+      style={{ opacity: ready ? 1 : 0 }}
+    >
+      <BottleCanvas accent={accent} scroll={scroll} onReady={onReady} />
     </div>
   )
 }

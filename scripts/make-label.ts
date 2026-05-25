@@ -254,3 +254,51 @@ await sharp(base)
 const meta = await sharp(OUT).metadata()
 console.log(`${OUT}: ${meta.width}x${meta.height}  aspect ${(meta.width! / meta.height!).toFixed(4)}`)
 console.log(`five-senses lines: ${SHOW_FIVE_SENSES ? 'on' : 'off'}`)
+
+// ── capsule ─────────────────────────────────────────────────────────────────────
+/**
+ * The neck capsule, unwrapped. The mesh maps u=0.5 to the front of the bottle, so
+ * the logotype sits at the centre of the texture and the seam falls at the back.
+ * Ridge bands are painted rather than modelled — at capsule scale the geometry
+ * would cost triangles nobody can see.
+ */
+const CAP_W = 1024
+const CAP_H = 512
+const capArt = traced('calligraphy')
+const capLogoH = CAP_H * 0.40
+const capLogoW = (capArt.w / capArt.h) * capLogoH
+
+const ridge = (v: number, h: number, col: string, op: number) =>
+  `<rect x="0" y="${(v * CAP_H).toFixed(1)}" width="${CAP_W}" height="${(h * CAP_H).toFixed(1)}" fill="${col}" opacity="${op}"/>`
+
+const capSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${CAP_W}" height="${CAP_H}" viewBox="0 0 ${CAP_W} ${CAP_H}">
+  <defs>
+    <linearGradient id="capSheen" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0"    stop-color="#000000" stop-opacity="0.55"/>
+      <stop offset="0.28" stop-color="#3a3632" stop-opacity="0.25"/>
+      <stop offset="0.5"  stop-color="#4a453f" stop-opacity="0.10"/>
+      <stop offset="0.72" stop-color="#3a3632" stop-opacity="0.25"/>
+      <stop offset="1"    stop-color="#000000" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="capGold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0"   stop-color="#e6bb6a"/>
+      <stop offset="0.5" stop-color="#c89a3f"/>
+      <stop offset="1"   stop-color="#a97c28"/>
+    </linearGradient>
+  </defs>
+  <rect width="100%" height="100%" fill="#0d0c0b"/>
+  <rect width="100%" height="100%" fill="url(#capSheen)"/>
+  ${ridge(0.07, 0.012, '#5a544c', 0.5)}
+  ${ridge(0.105, 0.010, '#000000', 0.6)}
+  ${ridge(0.155, 0.012, '#5a544c', 0.45)}
+  ${ridge(0.19, 0.010, '#000000', 0.55)}
+  ${ridge(0.90, 0.014, '#5a544c', 0.35)}
+  <g transform="translate(${(CAP_W / 2 - capLogoW / 2).toFixed(1)} ${(CAP_H * 0.42).toFixed(1)}) scale(${(capLogoH / capArt.h).toFixed(6)})">
+    <path d="${capArt.d}" fill="url(#capGold)" fill-rule="${capArt.rule}"/>
+  </g>
+</svg>`
+
+const CAP_OUT = 'public/images/bottle-cap.png'
+await sharp(Buffer.from(capSvg), { density: 72 }).png({ compressionLevel: 9 }).toFile(CAP_OUT)
+const capMeta = await sharp(CAP_OUT).metadata()
+console.log(`${CAP_OUT}: ${capMeta.width}x${capMeta.height}`)

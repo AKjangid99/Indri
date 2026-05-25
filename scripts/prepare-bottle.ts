@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs'
 const SRC = '3d_Modal/indri_bottle.glb'
 const OUT = 'public/models/indri_bottle_textured.glb'
 const LABEL_PNG = 'public/images/bottle-label.png'
+const CAP_PNG = 'public/images/bottle-cap.png'
 
 /**
  * Lathe resolution. 128 segments puts the chord error well under a pixel at hero
@@ -33,11 +34,11 @@ const RING_TOLERANCE = 0.0005
 /** Cap capsule starts at the radius dip measured just under it. */
 const CAP_Y = 0.70
 /**
- * Spirit fill line, read off the straight-on product photo. Splitting the lathe here
- * lets the neck above it stay near-clear while the body carries the amber, which is
- * what actually sells it as a part-full bottle rather than a solid amber shape.
+ * Spirit fill line. Measured off the ritual video's first frame: the capsule ends at
+ * ~18.5% of bottle height and the whisky starts only ~6% below it, so a real bottle
+ * has a short headspace, not the long empty neck this previously modelled.
  */
-const FILL_Y = 0.37
+const FILL_Y = 0.62
 /**
  * Label band in model Y, mapped from the straight-on product photo against the
  * bottle's full height.
@@ -182,28 +183,29 @@ const glass = mk('glass')
 const cap = mk('cap')
 
 /** Surface of revolution normal: (sin, -dr/dy, cos) / sqrt(1 + (dr/dy)^2). */
-function ring(g: Group, k: number, y: number, r: number) {
+function ring(g: Group, k: number, y: number, r: number, vAt: (y: number) => number) {
   const kPrev = Math.max(0, k - 1)
   const kNext = Math.min(SLICES - 1, k + 1)
   const drdy = (rAt(kNext) - rAt(kPrev)) / (yAt(kNext) - yAt(kPrev))
   const inv = 1 / Math.hypot(1, drdy)
   const base = g.pos.length / 3
   for (let s = 0; s <= SEGMENTS; s++) {
-    const th = (s / SEGMENTS) * Math.PI * 2
+    // Start at -pi so the texture seam falls at the back and u=0.5 is the front.
+    const th = (s / SEGMENTS) * Math.PI * 2 - Math.PI
     const sin = Math.sin(th)
     const cos = Math.cos(th)
     g.pos.push(r * sin, y, r * cos)
     g.nrm.push(sin * inv, -drdy * inv, cos * inv)
-    g.uv.push(s / SEGMENTS, (y - minY) / height)
+    g.uv.push(s / SEGMENTS, vAt(y))
   }
   return base
 }
 
-function buildBody(g: Group, k0: number, k1: number) {
+function buildBody(g: Group, k0: number, k1: number, vAt: (y: number) => number) {
   let prev = -1
   const rings = adaptiveRings(k0, k1, RING_TOLERANCE)
   for (const k of rings) {
-    const base = ring(g, k, yAt(k), rAt(k))
+    const base = ring(g, k, yAt(k), rAt(k), vAt)
     if (prev >= 0) {
       for (let s = 0; s < SEGMENTS; s++) {
         const a = prev + s
@@ -224,13 +226,13 @@ function disc(g: Group, y: number, r: number, up: boolean, dimple: number) {
   const centre = g.pos.length / 3
   g.pos.push(0, y + (up ? 0 : dimple), 0)
   g.nrm.push(0, up ? 1 : -1, 0)
-  g.uv.push(0.5, 0.5)
+  g.uv.push(0.02, 0.5)
   const rim = g.pos.length / 3
   for (let s = 0; s <= SEGMENTS; s++) {
     const th = (s / SEGMENTS) * Math.PI * 2
     g.pos.push(r * Math.sin(th), y, r * Math.cos(th))
     g.nrm.push(0, up ? 1 : -1, 0)
-    g.uv.push(0.5 + 0.5 * Math.sin(th), 0.5 + 0.5 * Math.cos(th))
+    g.uv.push(0.02, 0.5)
   }
   for (let s = 0; s < SEGMENTS; s++) {
     if (up) g.idx.push(centre, rim + s, rim + s + 1)
@@ -240,11 +242,15 @@ function disc(g: Group, y: number, r: number, up: boolean, dimple: number) {
 
 const capK = Math.round(((CAP_Y - minY) / height) * SLICES)
 const fillK = Math.round(((FILL_Y - minY) / height) * SLICES)
-buildBody(liquid, 0, fillK)
-buildBody(glass, fillK, capK)
+const vGlobal = (y: number) => (y - minY) / height
+buildBody(liquid, 0, fillK, vGlobal)
+buildBody(glass, fillK, capK, vGlobal)
 // A shallow punt reads as a real bottle base without modelling the full dimple.
 disc(liquid, minY, rAt(0), false, height * 0.012)
-buildBody(cap, capK, SLICES - 1)
+// Capsule texture is authored top-down over the capsule's own extent.
+const capTop = yAt(SLICES - 1)
+const capBottom = yAt(capK)
+buildBody(cap, capK, SLICES - 1, (y) => (capTop - y) / (capTop - capBottom))
 disc(cap, yAt(SLICES - 1), rAt(SLICES - 1), true, 0)
 
 // ── label shell ─────────────────────────────────────────────────────────────────
@@ -301,6 +307,10 @@ const labelTex = doc
   .createTexture('label')
   .setImage(readFileSync(LABEL_PNG))
   .setMimeType('image/png')
+const capTex = doc
+  .createTexture('cap')
+  .setImage(readFileSync(CAP_PNG))
+  .setMimeType('image/png')
 
 // Base factors only; the runtime promotes glass to a physical transmissive material.
 const matLiquid = doc
@@ -315,9 +325,10 @@ const matGlass = doc
   .setMetallicFactor(0)
 const matCap = doc
   .createMaterial('cap')
-  .setBaseColorFactor([0.045, 0.043, 0.042, 1])
+  .setBaseColorFactor([1, 1, 1, 1])
   .setRoughnessFactor(0.38)
   .setMetallicFactor(0.15)
+matCap.setBaseColorTexture(capTex)
 const matLabel = doc
   .createMaterial('label')
   .setBaseColorFactor([1, 1, 1, 1])

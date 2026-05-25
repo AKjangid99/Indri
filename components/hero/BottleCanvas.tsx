@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import { ContactShadows, Environment, Lightformer } from '@react-three/drei'
 import type { MotionValue } from 'framer-motion'
@@ -9,6 +9,18 @@ import Bottle from '@/components/hero/GltfBottle'
 import Particles from '@/components/hero/Particles'
 
 type Props = { accent: string; scroll: MotionValue<number> }
+type CanvasProps = Props & { onReady?: () => void }
+
+/**
+ * Sits inside Suspense, so its effect only runs once the model and its textures have
+ * resolved. That is the moment the stage can fade in without showing an empty bottle.
+ */
+function SignalReady({ onReady }: { onReady?: () => void }) {
+  useEffect(() => {
+    onReady?.()
+  }, [onReady])
+  return null
+}
 
 function smooth(a: number, b: number, v: number) {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)))
@@ -67,7 +79,7 @@ function Rig({ accent, scroll }: Props) {
   )
 }
 
-export default function BottleCanvas({ accent, scroll }: Props) {
+export default function BottleCanvas({ accent, scroll, onReady }: CanvasProps) {
   return (
     <Canvas
       dpr={[1, 2]}
@@ -86,6 +98,7 @@ export default function BottleCanvas({ accent, scroll }: Props) {
 
       <Suspense fallback={null}>
         <Rig accent={accent} scroll={scroll} />
+        <SignalReady onReady={onReady} />
         <Particles />
         <ContactShadows position={[0, -1.42, 0]} opacity={0.55} scale={7} blur={2.6} far={3} color="#000000" />
         {/*

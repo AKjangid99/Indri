@@ -102,9 +102,15 @@ function upgrade(scene: THREE.Group, accent: string) {
       }
 
       if (std.name === 'cap') {
-        std.roughness = 0.34
-        std.metalness = 0.18
-        std.envMapIntensity = 0.9
+        const map = std.map
+        if (map) {
+          map.colorSpace = THREE.SRGBColorSpace
+          map.anisotropy = 16
+          map.needsUpdate = true
+        }
+        std.roughness = 0.38
+        std.metalness = 0.15
+        std.envMapIntensity = 0.8
         std.side = THREE.FrontSide
       }
     })
