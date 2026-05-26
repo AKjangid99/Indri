@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
+import fill from '@/data/bottle-fill.json'
 
 type Props = { accent: string }
 
@@ -190,9 +191,25 @@ function upgrade(scene: THREE.Group, accent: string, thicknessMap: THREE.Texture
   return spirit as THREE.MeshPhysicalMaterial | null
 }
 
-/** Rest fill height and inner radius there, in the model's own units. */
-const FILL_Y = 0.62
-const FILL_RADIUS = 0.131 - 0.018
+/**
+ * Fill geometry, emitted by scripts/prepare-bottle.ts.
+ *
+ * This used to be two hand-copied constants. The radius was read off the profile at
+ * the fill height of the day, and when the fill was later raised into the neck the
+ * radius stayed behind at its old value -- leaving the free surface 29% wider than
+ * the neck, wider even than the outer glass, so it cut out through the silhouette as
+ * a hard bright ellipse. Reading the generator's own numbers removes the chance of
+ * that drifting again.
+ */
+const FILL_Y = fill.fillY
+
+/** Inner radius of the whisky column at a local height, from the emitted profile. */
+function fillRadiusAt(y: number) {
+  const t = (y - fill.floorY) / (fill.liquidMaxY - fill.floorY)
+  const f = Math.min(1, Math.max(0, t)) * (fill.radii.length - 1)
+  const i = Math.min(fill.radii.length - 2, Math.floor(f))
+  return fill.radii[i] + (fill.radii[i + 1] - fill.radii[i]) * (f - i)
+}
 
 /**
  * Keeps the whisky's free surface level while the bottle tumbles.
@@ -265,9 +282,15 @@ function useLevelSurface(spirit: THREE.MeshPhysicalMaterial | null) {
     else k.u.set(k.axis.x, 0, k.axis.z).normalize()
     k.v.crossVectors(k.up, k.u).normalize()
 
+    // Local height the horizontal plane actually cuts the bottle's axis at. While the
+    // level is still settling this is not FILL_Y, and the neck tapers, so the disc is
+    // sized from where the cut really is rather than from where it will end up.
+    const localCut = Math.abs(k.axis.y) < 1e-4 ? FILL_Y : (st.h - k.origin.y) / (s * k.axis.y)
+    const rFill = fillRadiusAt(localCut)
+
     const cos = Math.max(0.3, Math.cos(st.tilt))
-    const rMajor = s * FILL_RADIUS / cos
-    const rMinor = s * FILL_RADIUS
+    const rMajor = (s * rFill) / cos
+    const rMinor = s * rFill
 
     k.basis.makeBasis(
       k.u.clone().multiplyScalar(rMajor),
