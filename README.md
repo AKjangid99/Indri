@@ -96,6 +96,13 @@ cylinder is a true ellipse (semi-minor `r`, semi-major `r/cos tilt`), so the dis
 is scaled rather than rebuilt. Height and tilt both lag, which reads as inertia
 settling. This needs `gl.localClippingEnabled`.
 
+The disc's radius is **not** a runtime constant. `prepare-bottle.ts` emits the
+whisky column's bore profile to `data/bottle-fill.json` and the runtime samples it
+at the height the plane actually cuts. A hand-copied constant went stale once when
+the fill level was raised and left the disc wider than the bottle; emitting it
+keeps the two from drifting, and sampling at the real cut height also keeps the
+disc correct while the level is still settling.
+
 Append `?bottle-front` to any URL to park the idle rotation square-on, which is
 what the bottle screenshots use:
 
