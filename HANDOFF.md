@@ -47,6 +47,14 @@ Raising it needs somewhere for the surface to go when the bottle tips, so
 capsule line** — the raw profile flares into the capsule up there, which is not bore
 the whisky could occupy. Leaves 51° of headroom against a 29° maximum tumble.
 
+**3. The side read as a thick white rim and the label stood off the glass.** The wall
+was 2.89mm -- correct for a real spirits bottle -- but the shell does not refract, so
+at the silhouette it renders as bright Fresnel instead of the amber a real bottle
+shows through its own wall. `WALL` 0.018 -> 0.009 (1.45mm); the band at the silhouette
+went from 9.1% of the radius to 4.0%. Separately `LABEL_LIFT` was 0.64mm against real
+label stock of ~0.1mm, so at grazing angles the paper's silhouette jutted past the
+bottle's outline; now 0.0008 (0.13mm), still clear of z-fighting.
+
 ## Things that cost real time to learn
 
 - **three.js clipping keeps the half-space the normal points into.** `vClipPosition`
@@ -58,6 +66,9 @@ the whisky could occupy. Leaves 51° of headroom against a 29° maximum tumble.
   new material instead of mutating.
 - **Transmission refracts what the renderer already drew.** On an alpha canvas with
   nothing behind it, every transmissive surface comes out white.
+- **Geometrically correct is not visually correct here.** Because the glass shell has
+  no refraction, wall thickness and label lift both have to be set below their real
+  values or they render as artefacts. Do not "fix" them back to physical numbers.
 - The generator asserts winding *and* zero-area triangles. It throws on both; a silent
   skip once hid a whole apex fan of degenerate triangles for weeks.
 
