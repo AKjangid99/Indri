@@ -46,11 +46,18 @@ const CAP_Y = 0.70
  */
 const FILL_Y = 0.68
 /**
- * Real bottle wall, base slab and punt rise, in model units (radius 0.24 ~ 39mm, so
- * the bottle is ~1 unit per 163mm). Giving the cavity a real inset is what produces
- * the thick glass base and the clear rim of glass around the whisky.
+ * Wall, base slab and punt rise, in model units (radius 0.24 ~ 39mm, so the bottle is
+ * ~1 unit per 161mm).
+ *
+ * The wall is deliberately *thinner* than the real thing. A real spirits sidewall is
+ * around 2.9mm, which is what this was, but the glass shell here does not refract --
+ * three.js will not put one transmissive surface behind another, so the shell is thin
+ * Fresnel instead. At the silhouette that renders as a bright dead rim rather than the
+ * amber a real bottle shows through its own wall, and at 2.9mm the rim was reading as
+ * a thick white edge down the side of the bottle. 1.45mm keeps a visible rim of glass
+ * around the whisky without it dominating the profile.
  */
-const WALL = 0.018
+const WALL = 0.009
 /**
  * The whisky volume is built past its rest level and the runtime clips it with a
  * world-horizontal plane, so the free surface stays level while the bottle tumbles.
@@ -65,8 +72,13 @@ const PUNT_H = 0.055
  */
 const LABEL_Y0 = -0.8005
 const LABEL_Y1 = -0.0245
-/** Sits the paper off the glass so it never z-fights. */
-const LABEL_LIFT = 0.004
+/**
+ * Sits the paper off the glass so it never z-fights. Real label stock is about 0.1mm,
+ * and this was 0.64mm -- six times too thick. At grazing angles the label's silhouette
+ * then juts past the bottle's own outline and the paper reads as standing off the
+ * glass rather than wrapped onto it.
+ */
+const LABEL_LIFT = 0.0008
 /** Texture aspect; the wrap arc is derived from it so the artwork never stretches. */
 const LABEL_ASPECT = 0.8449
 
