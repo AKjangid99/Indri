@@ -5,7 +5,8 @@ what is where, what is parked, and what would be expensive to rediscover.
 
 ## Position
 
-- Branch **`ritual-3d`**, head **`9b66e7c`** — but this is *bottle* work, not ritual work.
+- Branch **`ritual-3d`** — but this is *bottle* work, not ritual work. Run `git log --oneline -5`
+  for the current head rather than trusting a hash written here.
 - Base is `e855ccf` (phase 3). The whole 3D-ritual attempt is parked in `stash@{0}`.
 - `main` is behind and does not have the fixes below.
 
@@ -24,7 +25,7 @@ delete; regenerate with `ffmpeg -i public/video/ritual.mov -vsync 0 tmp-frames/f
 
 ## Done in this session
 
-Two defects in the whisky free surface, separate causes, both fixed in `9b66e7c`.
+Three defects, separate causes. 1 and 2 are the whisky free surface; 3 is the profile.
 
 **1. The surface disc cut out through the neck as a bright ellipse.** Its radius was a
 hand-typed `0.131 - 0.018` — the profile's bore at `y = 0.40`, correct when the fill
