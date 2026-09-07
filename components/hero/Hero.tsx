@@ -114,7 +114,7 @@ export default function Hero() {
           aria-hidden="true"
         />
 
-        <motion.div className="absolute inset-0" style={reduced ? undefined : { opacity: canvasOpacity }}>
+        <motion.div className="absolute inset-0 z-10 " style={reduced ? undefined : { opacity: canvasOpacity }}>
           <BottleStage accent={expression.accent} scroll={scrollYProgress} />
         </motion.div>
 
@@ -167,10 +167,10 @@ export default function Hero() {
           </div>
         )}
 
-        <div className="pointer-events-none absolute inset-0 flex items-center px-6">
+        <div className="pointer-events-none absolute inset-0 z-0 flex items-center px-6">
           <motion.p
             style={{ opacity: reduced ? 0 : statementFade }}
-            className="mx-auto max-w-4xl text-center text-3xl leading-snug text-[#241b12] md:text-5xl"
+            className="mx-auto max-w-4xl text-center font-display text-3xl font-medium leading-[1.2] text-balance text-[#241b12] md:text-5xl"
           >
             {words.map((word, i) => (
               <StatementWord
@@ -276,9 +276,8 @@ export default function Hero() {
                 aria-selected={i === active}
                 aria-label={`Show ${e.name}`}
                 onClick={() => setActive(i)}
-                className={`h-2.5 w-2.5 rounded-full border border-gold/70 transition-all duration-500 ease-luxe ${
-                  i === active ? 'scale-110 bg-gold' : 'bg-transparent hover:bg-gold/30'
-                }`}
+                className={`h-2.5 w-2.5 rounded-full border border-gold/70 transition-all duration-500 ease-luxe ${i === active ? 'scale-110 bg-gold' : 'bg-transparent hover:bg-gold/30'
+                  }`}
               />
             ))}
           </div>
