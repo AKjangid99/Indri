@@ -75,10 +75,8 @@ function spiritColor(accent: string, out = new THREE.Color()) {
 }
 
 /**
- * The GLB carries plain PBR factors so it stays a valid glTF. Glass is promoted here
- * to a physical transmissive material, which is what makes it read as a bottle of
- * whisky rather than tinted plastic: light passes through and picks up colour from
- * attenuation over distance, so thin edges stay bright and the body deepens.
+ * The GLB stores plain PBR materials. The runtime adds transmission to the
+ * whisky and specular highlights to the glass shell.
  */
 function upgrade(scene: THREE.Group, accent: string, thicknessMap: THREE.Texture) {
   let spirit: THREE.MeshPhysicalMaterial | null = null
@@ -93,8 +91,6 @@ function upgrade(scene: THREE.Group, accent: string, thicknessMap: THREE.Texture
     mats.forEach((m, i) => {
       const std = m as THREE.MeshStandardMaterial
 
-      // Clear bottle glass. Its own IOR does the refracting; the whisky is a
-      // separate volume behind it rather than a tint baked into this surface.
       if (std.name === 'glass') {
         const next = new THREE.MeshPhysicalMaterial({
           name: 'glass',
@@ -120,19 +116,10 @@ function upgrade(scene: THREE.Group, accent: string, thicknessMap: THREE.Texture
         return
       }
 
-      /**
-       * The whisky. Three.js will not refract one transmissive material through
-       * another, so the spirit is opaque and lands in the pass the glass's
-       * transmission samples — that is what makes it visible through the bottle.
-       * Depth is carried by vertex colour baked in the generator rather than by
-       * real absorption, and the low roughness gives the free surface its mirror.
-       */
       if (std.name === 'liquid') {
         const next = new THREE.MeshPhysicalMaterial({
           name: 'liquid',
           color: new THREE.Color('#ffffff'),
-          // Baked depth would double-count now that attenuation does it properly.
-          vertexColors: false,
           roughness: 0.035,
           metalness: 0,
           transmission: 1,
@@ -292,11 +279,7 @@ function useLevelSurface(spirit: THREE.MeshPhysicalMaterial | null) {
     const rMajor = (s * rFill) / cos
     const rMinor = s * rFill
 
-    k.basis.makeBasis(
-      k.u.clone().multiplyScalar(rMajor),
-      k.v.clone().multiplyScalar(rMinor),
-      k.up.clone(),
-    )
+    k.basis.makeBasis(k.u.multiplyScalar(rMajor), k.v.multiplyScalar(rMinor), k.up)
     // Circle geometry lies in XY with unit radius, so the basis above both orients
     // and sizes it; only the centre still has to be placed.
     k.world.copy(k.basis)
@@ -325,7 +308,7 @@ export default function GltfBottle({ accent }: Props) {
 
   // Expression changes tint the spirit itself rather than the glass surface.
   useFrame((_, delta) => {
-    spirit?.attenuationColor.lerp(target, Math.min(1, delta * 2.4))
+    spirit?.attenuationColor.lerp(target, 1 - Math.exp(-delta * 2.4))
   })
 
   return (

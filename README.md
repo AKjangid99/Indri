@@ -57,19 +57,18 @@ with no normals and roughly half its faces wound inward, which shades as
 blotches; it measures as a surface of revolution to within 1.2% at every height,
 so the script extracts the radial profile, smooths it with an edge-preserving
 filter (a plain blur would round off the characteristic shoulder knee) and
-lathes it — 18.6k triangles with analytic normals. The label rides on its own
+lathes it. The finished model has 40,000 triangles with analytic normals. The label rides on its own
 partial-cylinder shell whose wrap arc is derived from the texture aspect, so the
-artwork never stretches. Glass splits at the fill line so the neck reads empty.
-A winding assertion runs before the GLB is written.
+artwork never stretches. The glass and liquid are separate meshes. The generator
+rejects reversed winding and zero-area triangles before writing the GLB.
 
 Materials stay plain PBR in the GLB so it remains valid glTF; `GltfBottle.tsx`
 promotes them at runtime.
 
 ### Glass, spirit and refraction
 
-The bottle is a clear shell with a real cavity — an 18mm wall, a 115mm base slab
-and a punt domed up into it — so there is a rim of glass around the whisky and a
-genuinely thick base.
+The bottle is a clear shell with a thin wall, a thick base and a domed punt.
+The generator uses model units for the wall and base dimensions.
 
 Which material carries the transmission matters: three.js will not refract one
 transmissive material through another, so the **spirit** is transmissive (IOR
@@ -113,6 +112,29 @@ BASE_URL=http://localhost:3100 bunx playwright test tests/bottle-shots.spec.ts
 Note that transmission is expensive under software WebGL — on a machine without
 a GPU the full QA suite runs several minutes per viewport and back-to-back
 viewports can exhaust the renderer. Run a single width when debugging.
+
+## Rendering and scroll performance
+
+The hero retains the loaded WebGL scene for reverse scrolling. Its render loop and
+carousel pause while the document is hidden or after the bottle fades out at 56%
+of the hero scroll range. The upright bottle reuses its contact shadow when its
+position and tilt have settled. The shadow updates live during the tumble.
+
+The silent pour uses the original H.264 stream from `video/example.mov`. Rebuild
+the web copy without re-encoding by running
+
+```bash
+ffmpeg -i video/example.mov -map 0:v:0 -c:v copy -movflags +faststart public/video/ritual.mp4
+```
+
+`RitualVideo.tsx` maps scroll to the 149 frames of this edit. If the clip changes,
+check frame count, timestamps and the first-frame pose in `BottleCanvas.tsx`.
+While a seek is in progress, the player waits for completion and then uses the
+most recent scroll position. Only photos near the viewport track parallax.
+
+Run `bunx playwright test tests/hero-performance.spec.ts` to check that WebGL
+draws stop and resume, video seeking follows scroll in both directions and
+reduced motion skips the video and model downloads.
 
 ## Visual QA harness
 

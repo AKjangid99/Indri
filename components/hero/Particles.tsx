@@ -26,8 +26,9 @@ export default function Particles() {
   useFrame((_, delta) => {
     const attr = points.current?.geometry.attributes.position
     if (!attr) return
+    const dt = Math.min(delta, 0.1)
     for (let i = 0; i < COUNT; i++) {
-      let y = attr.getY(i) + speeds[i] * delta
+      let y = attr.getY(i) + speeds[i] * dt
       if (y > 3.4) y = -1.5
       attr.setY(i, y)
     }
@@ -37,7 +38,7 @@ export default function Particles() {
   return (
     <points ref={points} frustumCulled={false}>
       <bufferGeometry>
-        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+        <bufferAttribute attach="attributes-position" args={[positions, 3]} usage={THREE.DynamicDrawUsage} />
       </bufferGeometry>
       <pointsMaterial
         size={0.028}

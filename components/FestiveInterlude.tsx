@@ -9,7 +9,7 @@ export default function FestiveInterlude() {
   return (
     <section id="festive" className="relative flex h-[68vh] items-end overflow-hidden md:h-[76vh]">
       <motion.div
-        className="absolute inset-0 will-change-transform"
+        className="absolute inset-0"
         initial={{ scale: 1.12 }}
         whileInView={{ scale: 1.02 }}
         viewport={VIEWPORT}

@@ -1,7 +1,7 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useRef } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
+import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { ContactShadows, Environment, Lightformer } from '@react-three/drei'
 import type { MotionValue } from 'framer-motion'
 import * as THREE from 'three'
@@ -9,15 +9,15 @@ import Bottle from '@/components/hero/GltfBottle'
 import Particles from '@/components/hero/Particles'
 
 type Props = { accent: string; scroll: MotionValue<number> }
-type CanvasProps = Props & { onReady?: () => void }
+type CanvasProps = Props & { running: boolean; onReady: () => void; onLost: () => void }
 
 /**
  * Sits inside Suspense, so its effect only runs once the model and its textures have
  * resolved. That is the moment the stage can fade in without showing an empty bottle.
  */
-function SignalReady({ onReady }: { onReady?: () => void }) {
+function SignalReady({ onReady }: { onReady: () => void }) {
   useEffect(() => {
-    onReady?.()
+    onReady()
   }, [onReady])
   return null
 }
@@ -63,7 +63,7 @@ type Match = { x: number; y: number; scale: number; tilt: number }
 
 /**
  * Solves the Rig transform that puts the model exactly where the video's bottle is.
- * Derived per-frame from the viewport so it holds at any size — the video is
+ * Derived from the viewport on resize — the video is
  * object-contain, so its framing shifts with the container's aspect.
  */
 function matchVideoPose(vw: number, vh: number, camera: THREE.PerspectiveCamera): Match {
@@ -105,11 +105,12 @@ function matchVideoPose(vw: number, vh: number, camera: THREE.PerspectiveCamera)
  * The grounding shadow belongs under the hero bottle, not under the filmed one — it
  * floats in mid-air against a white set — so it lifts away with the handoff.
  */
-function Grounding({ scroll }: { scroll: MotionValue<number> }) {
+function Grounding({ scroll, live }: { scroll: MotionValue<number>; live: boolean }) {
   const ref = useRef<THREE.Group>(null)
   const mat = useRef<THREE.Material | null>(null)
 
-  useFrame(() => {
+  useFrame(({ size }) => {
+    if (ref.current) ref.current.position.y = restingY(size.width, size.height, scroll.get()) - 0.04
     if (!mat.current) {
       ref.current?.traverse((o) => {
         const m = (o as THREE.Mesh).material as THREE.Material | undefined
@@ -117,11 +118,12 @@ function Grounding({ scroll }: { scroll: MotionValue<number> }) {
       })
     }
     if (mat.current) mat.current.opacity = 0.55 * (1 - smooth(0.42, 0.5, scroll.get()))
-  })
+  }, -1)
 
   return (
     <ContactShadows
       ref={ref}
+      frames={live ? Infinity : 1}
       position={[0, -1.42, 0]}
       opacity={0.55}
       scale={7}
@@ -132,9 +134,20 @@ function Grounding({ scroll }: { scroll: MotionValue<number> }) {
   )
 }
 
+function restingY(width: number, height: number, progress: number) {
+  return -1.38 + (width <= height ? 0.26 * (1 - smooth(0.04, 0.14, progress)) : 0)
+}
+
 function Rig({ accent, scroll }: Props) {
   const group = useRef<THREE.Group>(null)
   const idle = useRef(0)
+  const [liveShadow, setLiveShadow] = useState(true)
+  const { width, height } = useThree((s) => s.size)
+  const camera = useThree((s) => s.camera)
+  const match = useMemo(
+    () => matchVideoPose(width, height, camera as THREE.PerspectiveCamera),
+    [width, height, camera],
+  )
   // ?bottle-front parks the idle rotation so QA can shoot the label square-on.
   const front = useMemo(
     () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('bottle-front'),
@@ -143,64 +156,85 @@ function Rig({ accent, scroll }: Props) {
 
   useFrame((state, delta) => {
     if (!group.current) return
-    if (!front) idle.current += delta * 0.14
     const p = scroll.get()
-    const wide = state.size.width >= 1024
-    const narrow = state.size.width < 768
+    const dt = Math.min(delta, 0.1)
+    const portrait = width <= height
+    const narrow = width < 768
 
     const tumbleRise = smooth(0.08, 0.2, p)
     const tumbleFall = smooth(0.3, 0.42, p)
     const tumble = tumbleRise * (1 - tumbleFall)
     const handoff = smooth(0.42, 0.5, p)
 
-    // By the time the video fades in, the bottle has to be sitting exactly on top of
-    // the filmed one, so the handoff drives every channel toward the measured pose.
-    const match = matchVideoPose(
-      state.size.width,
-      state.size.height,
-      state.camera as THREE.PerspectiveCamera,
-    )
-
-    const free = (1.05 + tumble * 0.42) * (narrow ? 0.9 : 1)
+    // On tall screens keep the opening bottle below the headline. Restore
+    // its full scale as the copy exits, before the tumble and video match.
+    const stacked = portrait ? 1 - smooth(0.04, 0.14, p) : 0
+    const full = (1.05 + tumble * 0.42) * (narrow ? 0.9 : 1)
+    const free = THREE.MathUtils.lerp(full, 0.58, stacked)
     const s = THREE.MathUtils.lerp(free, match.scale, handoff)
-    const baseX = (wide ? 1.15 : 0) * (1 - tumbleRise)
+    const baseX = (portrait ? 0 : Math.min(1.15, (0.85 * width) / height)) * (1 - tumbleRise)
     const targetX = THREE.MathUtils.lerp(baseX, match.x, handoff)
-    const targetY = THREE.MathUtils.lerp(-1.38, match.y, handoff)
+    const targetY = THREE.MathUtils.lerp(restingY(width, height, p), match.y, handoff)
 
-    const spin = idle.current * 0.6 + p * Math.PI * 2
-    const nearest = Math.round(spin / (Math.PI * 2)) * Math.PI * 2
+    // Lock the destination for the entire crossfade. Rounding the changing
+    // angle every frame could switch revolutions halfway through the turn.
+    if (!front && p < 0.42) idle.current += dt * 0.084
+    const turn = Math.PI * 2
+    const spin = idle.current + p * turn
+    const nearest = Math.round(idle.current / turn + 0.5) * turn
 
     group.current.rotation.y = THREE.MathUtils.lerp(spin, nearest, handoff)
     group.current.rotation.z = THREE.MathUtils.lerp(tumble * -0.5, match.tilt, handoff)
     // Pointer parallax and the positional damping both pull the bottle off the match,
     // so both are eased out as the handoff completes.
     const freedom = 1 - handoff
-    const follow = THREE.MathUtils.lerp(0.08, 0.5, handoff)
-
+    // Preserve the 60 Hz feel on both slower devices and high-refresh panels.
+    const follow = 1 - Math.pow(1 - THREE.MathUtils.lerp(0.08, 0.5, handoff), dt * 60)
+    const pointerTilt = state.pointer.y * -0.07 * freedom
+    const x = targetX + state.pointer.x * 0.12 * freedom
     group.current.rotation.x = THREE.MathUtils.lerp(
       group.current.rotation.x,
-      state.pointer.y * -0.07 * freedom,
-      0.06,
+      pointerTilt,
+      1 - Math.pow(0.94, dt * 60),
     )
-    group.current.scale.set(s, s, s)
-    group.current.position.x = THREE.MathUtils.lerp(
-      group.current.position.x,
-      targetX + state.pointer.x * 0.12 * freedom,
-      follow,
-    )
+    group.current.scale.setScalar(s)
+    group.current.position.x = THREE.MathUtils.lerp(group.current.position.x, x, follow)
     group.current.position.y = THREE.MathUtils.lerp(group.current.position.y, targetY, follow)
-  })
+
+    // Turning an upright round bottle leaves its footprint unchanged. Cache
+    // the full-resolution contact shadow once translation and tilt have settled.
+    const moving = handoff < 1 && (
+      tumble > 0 || handoff > 0 ||
+      Math.abs(group.current.position.x - x) > 0.0001 ||
+      Math.abs(group.current.position.y - targetY) > 0.0001 ||
+      Math.abs(group.current.rotation.x - pointerTilt) > 0.0001
+    )
+    if (moving !== liveShadow) setLiveShadow(moving)
+  }, -1)
 
   return (
-    <group ref={group} position={[0, -1.38, 0]} scale={1.05}>
-      <Bottle accent={accent} />
-    </group>
+    <>
+      <group ref={group} position={[0, -1.38, 0]} scale={1.05}>
+        <Bottle accent={accent} />
+      </group>
+      <Grounding scroll={scroll} live={liveShadow} />
+    </>
   )
 }
 
-export default function BottleCanvas({ accent, scroll, onReady }: CanvasProps) {
+export default function BottleCanvas({ accent, scroll, running, onReady, onLost }: CanvasProps) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const element = canvas.current
+    element?.addEventListener('webglcontextlost', onLost)
+    return () => element?.removeEventListener('webglcontextlost', onLost)
+  }, [onLost])
+
   return (
     <Canvas
+      ref={canvas}
+      frameloop={running ? 'always' : 'never'}
+      resize={{ scroll: false }}
       dpr={[1, 2]}
       camera={{ position: [0, 0.15, 6.2], fov: 35 }}
       gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
@@ -224,34 +258,36 @@ export default function BottleCanvas({ accent, scroll, onReady }: CanvasProps) {
         <Rig accent={accent} scroll={scroll} />
         <SignalReady onReady={onReady} />
         <Particles />
-        <Grounding scroll={scroll} />
-        {/*
-          Transmission refracts the environment, so this is doing real work now rather
-          than only lighting — hence the higher resolution and the tall soft strips,
-          which give the glass the vertical highlights a studio softbox would.
-        */}
-        <Environment resolution={256} frames={1}>
-          {/*
-            The backdrop panel is the important one. Clear glass has nothing to show
-            on a dark page, and transmission refracts the environment — so this stands
-            in for the white studio wall the reference video is shot against, lighting
-            the whisky from behind without lifting the page itself.
-          */}
-          <Lightformer
-            form="rect"
-            intensity={5.5}
-            position={[0, 0.3, -3.2]}
-            scale={[2.6, 4.6, 1]}
-            color="#fff0d4"
-          />
-          <Lightformer intensity={1.4} position={[0, 2, 4]} scale={[6, 3, 1]} color="#fff2dd" />
-          {/* Tall side strips read as softboxes down the glass edges. */}
-          <Lightformer form="rect" intensity={2.0} position={[-2.6, 0.6, 2.6]} rotation-y={0.5} scale={[1.0, 5, 1]} color="#fffaf0" />
-          <Lightformer form="rect" intensity={1.3} position={[2.8, 0.4, 2.2]} rotation-y={-0.6} scale={[0.8, 4.5, 1]} color="#ffe7c2" />
-          <Lightformer intensity={1.1} position={[-4, 1, -2]} rotation-y={0.6} scale={[4, 2, 1]} color="#C8892A" />
-          <Lightformer intensity={0.8} position={[4, 0, -2]} rotation-y={-0.6} scale={[3, 2, 1]} color="#8a5a20" />
-        </Environment>
+        <Studio />
       </Suspense>
     </Canvas>
   )
 }
+
+// Keep the lightformers stable. Recreating the children of Environment
+// recaptures all six faces of the cube map on each carousel change.
+const Studio = memo(function Studio() {
+  return (
+    <Environment resolution={256} frames={1}>
+      {/*
+        The backdrop panel is the important one. Clear glass has nothing to show
+        on a dark page, and transmission refracts the environment — so this stands
+        in for the white studio wall the reference video is shot against, lighting
+        the whisky from behind without lifting the page itself.
+      */}
+      <Lightformer
+        form="rect"
+        intensity={5.5}
+        position={[0, 0.3, -3.2]}
+        scale={[2.6, 4.6, 1]}
+        color="#fff0d4"
+      />
+      <Lightformer intensity={1.4} position={[0, 2, 4]} scale={[6, 3, 1]} color="#fff2dd" />
+      {/* Tall side strips read as softboxes down the glass edges. */}
+      <Lightformer form="rect" intensity={2.0} position={[-2.6, 0.6, 2.6]} rotation-y={0.5} scale={[1.0, 5, 1]} color="#fffaf0" />
+      <Lightformer form="rect" intensity={1.3} position={[2.8, 0.4, 2.2]} rotation-y={-0.6} scale={[0.8, 4.5, 1]} color="#ffe7c2" />
+      <Lightformer intensity={1.1} position={[-4, 1, -2]} rotation-y={0.6} scale={[4, 2, 1]} color="#C8892A" />
+      <Lightformer intensity={0.8} position={[4, 0, -2]} rotation-y={-0.6} scale={[3, 2, 1]} color="#8a5a20" />
+    </Environment>
+  )
+})

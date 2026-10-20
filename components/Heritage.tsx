@@ -2,7 +2,8 @@
 
 import { useRef } from 'react'
 import Image from 'next/image'
-import { motion, useScroll, useTransform } from 'framer-motion'
+import { motion } from 'framer-motion'
+import { useParallax } from '@/lib/useMotion'
 import Eyebrow from '@/components/ui/Eyebrow'
 import MaskText from '@/components/ui/MaskText'
 import Reveal from '@/components/ui/Reveal'
@@ -10,12 +11,7 @@ import Counter from '@/components/ui/Counter'
 
 export default function Heritage() {
   const imgRef = useRef<HTMLDivElement>(null)
-  const { scrollYProgress } = useScroll({
-    target: imgRef,
-    offset: ['start end', 'end start'],
-  })
-  const y = useTransform(scrollYProgress, [0, 1], ['-8%', '8%'])
-  const scale = useTransform(scrollYProgress, [0, 0.4], [1.08, 1])
+  const parallax = useParallax(imgRef, 8, [0, 0.4], [1.08, 1])
 
   return (
     <section id="heritage" className="bg-obsidian px-5 py-24 md:px-8 md:py-40">
@@ -37,7 +33,7 @@ export default function Heritage() {
 
         <div className="lg:col-span-7">
           <div ref={imgRef} className="relative h-[64vh] overflow-hidden md:h-[78vh]">
-            <motion.div style={{ y, scale }} className="absolute inset-0 will-change-transform">
+            <motion.div style={parallax} className="absolute inset-0">
               <Image
                 src="/images/heritage.webp"
                 alt="Indri bottle and tube resting on jute among hand-harvested barley grains"

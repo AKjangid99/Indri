@@ -2,7 +2,8 @@
 
 import { useRef } from 'react'
 import Image from 'next/image'
-import { motion, useScroll, useTransform } from 'framer-motion'
+import { motion } from 'framer-motion'
+import { useParallax } from '@/lib/useMotion'
 import Eyebrow from '@/components/ui/Eyebrow'
 import MaskText from '@/components/ui/MaskText'
 import Reveal from '@/components/ui/Reveal'
@@ -10,12 +11,7 @@ import IndiaMap from '@/components/IndiaMap'
 
 export default function Terroir() {
   const ref = useRef<HTMLElement>(null)
-  const { scrollYProgress } = useScroll({
-    target: ref,
-    offset: ['start end', 'end start'],
-  })
-  const y = useTransform(scrollYProgress, [0, 1], ['-10%', '10%'])
-  const scale = useTransform(scrollYProgress, [0, 0.5, 1], [1.16, 1.06, 1.0])
+  const parallax = useParallax(ref, 10, [0, 0.5, 1], [1.16, 1.06, 1])
 
   return (
     <section
@@ -23,7 +19,7 @@ export default function Terroir() {
       id="terroir"
       className="relative flex min-h-[96vh] items-center overflow-hidden"
     >
-      <motion.div style={{ y, scale }} className="absolute -inset-y-[12%] inset-x-0 will-change-transform">
+      <motion.div style={parallax} className="absolute -inset-y-[12%] inset-x-0">
         <Image
           src="/images/terroir.jpg"
           alt="Himalayan foothills — a glacial river winding through a valley beneath snow-wrapped peaks"

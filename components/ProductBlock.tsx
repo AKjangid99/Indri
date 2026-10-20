@@ -2,7 +2,8 @@
 
 import { useRef } from 'react'
 import Image from 'next/image'
-import { motion, useScroll, useTransform } from 'framer-motion'
+import { motion } from 'framer-motion'
+import { useParallax } from '@/lib/useMotion'
 import type { Expression } from '@/lib/data'
 import GoldLink from '@/components/ui/GoldLink'
 import Reveal from '@/components/ui/Reveal'
@@ -11,12 +12,7 @@ type Props = { expression: Expression; flip: boolean }
 
 export default function ProductBlock({ expression, flip }: Props) {
   const imgRef = useRef<HTMLDivElement>(null)
-  const { scrollYProgress } = useScroll({
-    target: imgRef,
-    offset: ['start end', 'end start'],
-  })
-  const y = useTransform(scrollYProgress, [0, 1], ['9%', '-9%'])
-  const scale = useTransform(scrollYProgress, [0, 0.35], [1.06, 1])
+  const parallax = useParallax(imgRef, -9, [0, 0.35], [1.06, 1])
 
   const aspect = expression.id === 'dru' ? 'aspect-[4/3]' : 'aspect-[4/5]'
   const cap = expression.id === 'diwali' ? 'max-w-[420px] md:max-w-[500px]' : 'max-w-[640px]'
@@ -37,7 +33,7 @@ export default function ProductBlock({ expression, flip }: Props) {
             aria-hidden="true"
           />
           <div ref={imgRef} className={`relative mx-auto overflow-hidden py-3 ${cap}`}>
-            <motion.div style={{ y, scale }} className="will-change-transform">
+            <motion.div style={parallax}>
               <div className="transition-transform duration-700 ease-luxe group-hover:-translate-y-2">
                 <div
                   className={

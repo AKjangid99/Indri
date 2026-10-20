@@ -1,27 +1,25 @@
 # Handoff — where the bottle work stands
 
-Pipeline and architecture live in `README.md`. This file is only the current state:
-what is where, what is parked, and what would be expensive to rediscover.
+Pipeline, rendering and QA instructions live in `README.md`. The notes below
+record the bottle work and earlier experiments.
 
-## Position
+## Historical branch notes
 
-- Branch **`ritual-3d`** — but this is *bottle* work, not ritual work. Run `git log --oneline -5`
-  for the current head rather than trusting a hash written here.
-- Base is `e855ccf` (phase 3). The whole 3D-ritual attempt is parked in `stash@{0}`.
-- `main` is behind and does not have the fixes below.
+The bottle fixes from `ritual-3d` are in `main`. The current page uses video for
+the pour. Stash indices have changed since the original experiment.
 
 ## Parked: replacing the ritual video with 3D
 
 Abandoned by decision, not by failure — but it got far enough to be worth keeping.
-`stash@{0}` has a working tracker, timeline, cut-crystal tumbler, pour ribbon and a
+The prototype had a tracker, timeline, cut-crystal tumbler, pour ribbon and a
 Playwright IoU gate. It reached ~0.65 mean silhouette IoU against the footage with
 pose registration provably optimal, and stalled on glassware realism: three.js will
 not refract one transmissive surface through another, and on a white cyclorama clear
 glass has almost no contrast without that. If it is ever revived, the recommendation
 in the notes was to bake the tumbler offline rather than keep fighting the renderer.
 
-`tmp-frames/` (untracked, 149 PNGs) is the extracted footage that work used. Safe to
-delete; regenerate with `ffmpeg -i public/video/ritual.mov -vsync 0 tmp-frames/f%03d.png`.
+`tmp-frames/` contains tracked reference frames from the original footage in
+`video/example.mov`. The site serves the same video stream from `public/video/ritual.mp4`.
 
 ## Done in this session
 
@@ -85,10 +83,9 @@ npx tsc --noEmit
 `data/bottle-fill.json` is generated and committed. Never hand-edit it, and never
 re-introduce its numbers as constants in the runtime — that is exactly the bug above.
 
-## Open
+## Performance checks
 
-- Never verified on a GPU. Everything so far is software WebGL, so frame rate and
-  colour on the M5 are unmeasured.
-- Pre-existing ~140px horizontal overflow at 768px — offenders are the ritual `<video>`,
-  showcase images and the parallax `will-change-transform` wrappers. Untouched by any
-  of this work.
+The production build was exercised in headless Chrome on an Apple M5 using Metal.
+The visual suite measured zero horizontal overflow at all five widths, including
+768px. Mobile checks used browser emulation. Physical phone GPU, thermal and
+battery behaviour still need device testing.

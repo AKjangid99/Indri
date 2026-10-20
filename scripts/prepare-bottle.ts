@@ -208,13 +208,9 @@ function adaptiveRings(k0: number, k1: number, tol: number): number[] {
 }
 
 // ── lathe ───────────────────────────────────────────────────────────────────────
-type Group = { name: string; pos: number[]; nrm: number[]; uv: number[]; col: number[]; idx: number[] }
-const mk = (name: string): Group => ({ name, pos: [], nrm: [], uv: [], col: [], idx: [] })
+type Group = { name: string; pos: number[]; nrm: number[]; uv: number[]; idx: number[] }
+const mk = (name: string): Group => ({ name, pos: [], nrm: [], uv: [], idx: [] })
 
-/** Pads the colour channel up to the vertex count for geometry that skips shading. */
-function fillColour(g: Group, v: number) {
-  while (g.col.length < g.pos.length) g.col.push(v, v, v)
-}
 const liquid = mk('liquid')
 const glass = mk('glass')
 const cap = mk('cap')
@@ -295,8 +291,8 @@ function dome(g: Group, yRim: number, r: number, rise: number, up: boolean, vAt:
     }
     if (prev < 0) {
       for (let sgi = 0; sgi < SEGMENTS; sgi++) {
-        if (up) g.idx.push(apex, base + sgi + 1, base + sgi)
-        else g.idx.push(apex, base + sgi, base + sgi + 1)
+        if (up) g.idx.push(apex, base + sgi, base + sgi + 1)
+        else g.idx.push(apex, base + sgi + 1, base + sgi)
       }
     } else {
       for (let sgi = 0; sgi < SEGMENTS; sgi++) {
@@ -305,68 +301,6 @@ function dome(g: Group, yRim: number, r: number, rise: number, up: boolean, vAt:
         const c = base + sgi
         const d = base + sgi + 1
         // Rings run inner -> outer, reversing the sense versus the body lathe.
-        if (up) g.idx.push(a, c, b, b, c, d)
-        else g.idx.push(a, b, c, b, d, c)
-      }
-    }
-    prev = base
-  }
-}
-
-function buildBody(g: Group, k0: number, k1: number, vAt: (y: number) => number) {
-  let prev = -1
-  const rings = adaptiveRings(k0, k1, RING_TOLERANCE)
-  for (const k of rings) {
-    const base = ring(g, k, yAt(k), rAt(k), vAt)
-    if (prev >= 0) {
-      for (let s = 0; s < SEGMENTS; s++) {
-        const a = prev + s
-        const b = prev + s + 1
-        const c = base + s
-        const d = base + s + 1
-        g.idx.push(a, b, c, b, d, c)
-      }
-    }
-    prev = base
-  }
-  console.log(`${g.name.padEnd(6)} rings ${rings.length} (from ${k1 - k0 + 1} slices)`)
-  return prev
-}
-
-/**
- * Domed closure. `rise` lifts the centre relative to the rim, which is how the punt
- * is formed: the outer base is pushed up into the bottle and the cavity floor follows
- * it, leaving glass that is thickest at the rim and thinnest over the apex.
- */
-function dome(g: Group, yRim: number, r: number, rise: number, up: boolean, vAt: (y: number) => number) {
-  const RINGS = 10
-  let prev = -1
-  for (let i = 0; i <= RINGS; i++) {
-    const t = i / RINGS
-    const rr = r * t
-    const y = yRim + rise * (1 - t * t)
-    // Normal of the dome surface: slope is d(rise*(1-t^2))/d(r*t).
-    const slope = r > 0 ? (-2 * rise * t) / r : 0
-    const inv = 1 / Math.hypot(1, slope)
-    const base = g.pos.length / 3
-    for (let sgi = 0; sgi <= SEGMENTS; sgi++) {
-      const th = (sgi / SEGMENTS) * Math.PI * 2 - Math.PI
-      const sin = Math.sin(th)
-      const cos = Math.cos(th)
-      g.pos.push(rr * sin, y, rr * cos)
-      const ny = up ? inv : -inv
-      const nr = up ? -slope * inv : slope * inv
-      g.nrm.push(nr * sin, ny, nr * cos)
-      g.uv.push(0.02, vAt(y))
-    }
-    if (prev >= 0) {
-      for (let sgi = 0; sgi < SEGMENTS; sgi++) {
-        const a = prev + sgi
-        const b = prev + sgi + 1
-        const c = base + sgi
-        const d = base + sgi + 1
-        // Dome rings run inner -> outer, which reverses the sense relative to the
-        // body lathe's lower -> upper rings.
         if (up) g.idx.push(a, c, b, b, c, d)
         else g.idx.push(a, b, c, b, d, c)
       }
@@ -388,8 +322,8 @@ dome(glass, minY, rAt(0), PUNT_H, false, vGlobal)
 
 /**
  * Whisky volume. Inset by the wall so a rim of clear glass reads around it, standing
- * on the cavity floor above the solid base slab, and shaded by baked vertex colour so
- * an opaque material still reads as depth — the deeper the spirit, the darker.
+ * on the cavity floor above the solid base slab. The physical material computes
+ * attenuation from a depth ramp, so no vertex colours need to ship in the GLB.
  */
 {
   const floorY = minY + BASE_THICK
@@ -400,12 +334,6 @@ dome(glass, minY, rAt(0), PUNT_H, false, vGlobal)
   // when the bottle tilts -- it is always either clipped away or hidden by the cap.
   const bore = Math.max(0.001, rAt(capK) - WALL)
   const rIn = (k: number) => (k > capK ? bore : Math.max(0.001, rAt(k) - WALL))
-  const depthOf = (y: number) => (FILL_Y - y) / (FILL_Y - floorY)
-  const shade = (y: number) => {
-    const d = Math.min(1, Math.max(0, depthOf(y)))
-    return 1 - 0.55 * Math.pow(d, 0.7)
-  }
-
   const topK = Math.round(((LIQUID_MAX_Y - minY) / height) * SLICES)
   let prev = -1
   const rings = adaptiveRings(floorK, topK, RING_TOLERANCE)
@@ -416,7 +344,6 @@ dome(glass, minY, rAt(0), PUNT_H, false, vGlobal)
     const kNext = Math.min(SLICES - 1, k + 1)
     const drdy = (rIn(kNext) - rIn(kPrev)) / (yAt(kNext) - yAt(kPrev))
     const inv = 1 / Math.hypot(1, drdy)
-    const c = shade(y)
     const base = liquid.pos.length / 3
     for (let sgi = 0; sgi <= SEGMENTS; sgi++) {
       const th = (sgi / SEGMENTS) * Math.PI * 2 - Math.PI
@@ -425,7 +352,6 @@ dome(glass, minY, rAt(0), PUNT_H, false, vGlobal)
       liquid.pos.push(r * sin, y, r * cos)
       liquid.nrm.push(sin * inv, -drdy * inv, cos * inv)
       liquid.uv.push(sgi / SEGMENTS, vGlobal(y))
-      liquid.col.push(c, c, c)
     }
     if (prev >= 0) {
       for (let sgi = 0; sgi < SEGMENTS; sgi++) {
@@ -440,7 +366,6 @@ dome(glass, minY, rAt(0), PUNT_H, false, vGlobal)
   }
   // Cavity floor follows the punt, so the whisky sits on a domed glass bed.
   dome(liquid, floorY, rIn(floorK), PUNT_H, false, vGlobal)
-  fillColour(liquid, shade(floorY))
   // No cap: the clipping plane defines the free surface and a separate disc fills it.
   //
   // The runtime needs the inner radius at whatever height it cuts, and it used to
@@ -544,7 +469,7 @@ const capTex = doc
   .setImage(readFileSync(CAP_PNG))
   .setMimeType('image/png')
 
-// Base factors only; the runtime promotes glass to a physical transmissive material.
+// Base factors only. The runtime adds the transmissive spirit and clear glass shell.
 const matLiquid = doc
   .createMaterial('liquid')
   .setBaseColorFactor([0.78, 0.42, 0.10, 1])
@@ -592,10 +517,6 @@ for (const [g, mat] of [
         .setBuffer(buffer),
     )
     .setMaterial(mat)
-  // Baked depth shading, so an opaque spirit still reads as a volume.
-  if (g.col.length === g.pos.length) {
-    p.setAttribute('COLOR_0', acc(new Float32Array(g.col), 'VEC3'))
-  }
   mesh.addPrimitive(p)
   console.log(`${g.name.padEnd(6)} ${(g.pos.length / 3).toString().padStart(7)} verts  ${(g.idx.length / 3).toString().padStart(7)} tris`)
 }
@@ -613,7 +534,7 @@ for (const g of [liquid, glass, cap, label]) {
     const gx = e1[1] * e2[2] - e1[2] * e2[1]
     const gy = e1[2] * e2[0] - e1[0] * e2[2]
     const gz = e1[0] * e2[1] - e1[1] * e2[0]
-    if (Math.hypot(gx, gy, gz) < 1e-12) continue
+    if (Math.hypot(gx, gy, gz) < 1e-12) throw new Error(`${g.name}: zero-area triangle ${t}`)
     if (gx * g.nrm[a * 3] + gy * g.nrm[a * 3 + 1] + gz * g.nrm[a * 3 + 2] <= 0) disagree++
   }
   if (disagree) throw new Error(`${g.name}: ${disagree} triangles wound against their normals`)

@@ -79,9 +79,8 @@ html.lenis body {
 /* film grain overlay */
 .grain-overlay {
   position: fixed;
-  inset: -100%;
-  width: 300%;
-  height: 300%;
+  /* 10% overscan covers the 9vw/vh maximum travel without a 3x3 viewport layer. */
+  inset: -10%;
   pointer-events: none;
   z-index: 80;
   opacity: 0.045;
@@ -90,13 +89,40 @@ html.lenis body {
 }
 @keyframes grain-shift {
   0% { transform: translate(0, 0); }
-  25% { transform: translate(-2%, 3%); }
-  50% { transform: translate(3%, -2%); }
-  75% { transform: translate(-3%, -3%); }
+  25% { transform: translate(-5%, 7.5%); }
+  50% { transform: translate(7.5%, -5%); }
+  75% { transform: translate(-7.5%, -7.5%); }
   100% { transform: translate(2%, 2%); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .grain-overlay { animation: none; }
+  .grain-overlay, .marquee-track, .animate-cue-bounce, .animate-pulse-ring { animation: none; }
+}
+
+/* Match the stacked pose at the start of the WebGL sequence. */
+@media (orientation: portrait) {
+  .hero-copy {
+    height: 38%;
+    padding-top: 72px;
+    align-items: center;
+    text-align: center;
+  }
+  .hero-copy p:first-child { justify-content: center; font-size: clamp(9px, 2.4vw, 13px); }
+  .hero-copy h1 { font-size: min(13vw, 6.8vh); margin-top: 1.5vh; }
+  .hero-copy p:last-child { margin: 1vh auto 0; font-size: clamp(15px, 2.1vh, 22px); }
+}
+
+@media (orientation: landscape) and (max-height: 600px) {
+  .hero-copy h1 { font-size: min(7vw, 10vh); margin-top: 10px; }
+  .hero-copy p:first-child { font-size: 9px; }
+  .hero-copy p:last-child { margin-top: 6px; font-size: 16px; }
+}
+
+@media (orientation: portrait) and (max-height: 700px) {
+  .hero-copy { height: 35%; padding-top: 60px; }
+  .hero-copy p:first-child { font-size: min(2.6vw, 10px); }
+  .hero-copy p:first-child span { display: none; }
+  .hero-copy h1 { margin-top: 4px; font-size: min(12vw, 6vh); }
+  .hero-copy p:last-child { margin-top: 4px; }
 }
 
 /* marquee pauses on hover */

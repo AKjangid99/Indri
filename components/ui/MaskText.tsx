@@ -28,7 +28,7 @@ export default function MaskText({
       {lines.map((line, i) => (
         <span key={i} className="block overflow-hidden pb-[0.08em] -mb-[0.08em]">
           <motion.span
-            className={`block will-change-transform ${lineClassName ?? ''}`}
+            className={`block ${lineClassName ?? ''}`}
             variants={{
               hidden: { y: '112%' },
               show: {
